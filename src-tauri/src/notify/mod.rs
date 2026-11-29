@@ -19,8 +19,12 @@ use tauri_plugin_store::StoreExt;
 use self::core::{make_alert, stream_client, zone_label, Changed, ConnectionState, Host, Labels, Pace};
 use crate::error::CommandResult;
 use crate::zone::session::SessionState;
+#[cfg(desktop)]
+use crate::zone::session::ZoneKey;
 use crate::zone::{ZoneHandle, ZoneManager};
 use model::{Alert, AlertLevel, AlertTarget, Seen, Summary, MAX_ALERTS_AT_ONCE};
+#[cfg(desktop)]
+use model::MessageRef;
 
 pub const STATUS_EVENT: &str = "notify://status";
 pub const CHANGED_EVENT: &str = "notify://changed";
@@ -73,6 +77,14 @@ pub struct NotifyManager {
     stream: reqwest::Client,
 }
 
+#[cfg(desktop)]
+fn message_in_zone<'a>(alert: &'a Alert, key: &ZoneKey) -> Option<&'a MessageRef> {
+    match &alert.target {
+        AlertTarget::Message { message, .. } if alert.account == key.account && alert.zone == key.zone => Some(message),
+        _ => None,
+    }
+}
+
 impl NotifyManager {
     pub fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Self, reqwest::Error> {
         let settings = app
@@ -100,10 +112,23 @@ impl NotifyManager {
         !self.lock().recent.is_empty()
     }
 
+    #[cfg(desktop)]
+    fn pending_messages(&self, key: &ZoneKey) -> Vec<MessageRef> {
+        self.lock().recent.iter().filter_map(|alert| message_in_zone(alert, key)).cloned().collect()
+    }
+
+    #[cfg(desktop)]
+    fn remove_read_messages(&self, key: &ZoneKey, read: &HashSet<MessageRef>) -> bool {
+        let mut inner = self.lock();
+        let before = inner.recent.len();
+        inner.recent.retain(|alert| !message_in_zone(alert, key).is_some_and(|message| read.contains(message)));
+        inner.recent.len() != before
+    }
+
     fn record_recent(&self, alerts: &[Alert]) {
         let mut inner = self.lock();
         for alert in alerts {
-            inner.recent.retain(|recent| recent.tag != alert.tag);
+            inner.recent.retain(|recent| recent.account != alert.account || recent.tag != alert.tag);
             inner.recent.push_back(alert.clone());
             if inner.recent.len() > RECENT_ALERTS {
                 inner.recent.pop_front();
@@ -287,6 +312,18 @@ impl<R: Runtime> Host for ClientHost<R> {
     }
 
     #[cfg(desktop)]
+    fn pending_messages(&self, zone: &ZoneHandle) -> Vec<MessageRef> {
+        self.app.state::<NotifyManager>().pending_messages(&zone.key)
+    }
+
+    #[cfg(desktop)]
+    fn messages_read(&self, zone: &ZoneHandle, read: &HashSet<MessageRef>) {
+        if self.app.state::<NotifyManager>().remove_read_messages(&zone.key, read) {
+            crate::tray::notifications_changed(&self.app);
+        }
+    }
+
+    #[cfg(desktop)]
     fn messages_in_front(&self, zone: &ZoneHandle) -> bool {
         crate::content::windows::is_app_focused(&self.app, &zone.key.zone, "messagehub")
     }
@@ -405,7 +442,29 @@ pub fn notify_show(app: AppHandle, alert: Alert) {
 #[cfg(all(desktop, test))]
 mod tests {
     use super::*;
+    use crate::zone::session::ZoneKey;
+    use model::MessageRef;
     use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    fn message_ref(session: &str, sequence: u64) -> MessageRef {
+        MessageRef { session_id: session.into(), record_id: Some(format!("r{sequence}")) }
+    }
+
+    fn alert(zone: &str, session: &str, sequence: u64) -> Alert {
+        Alert {
+            tag: format!("{zone}|message:{session}"),
+            account: "me".into(),
+            zone: zone.into(),
+            zone_label: zone.into(),
+            zone_host: format!("{zone}.example"),
+            avatar: None,
+            title: "Alice".into(),
+            body: format!("Message {sequence}"),
+            level: AlertLevel::Sound,
+            target: AlertTarget::Message { message: message_ref(session, sequence), entity_id: None },
+            at_ms: sequence,
+        }
+    }
 
     #[test]
     fn clearing_all_zones_still_allows_future_alerts() {
@@ -414,12 +473,7 @@ mod tests {
             .build(mock_context(noop_assets()))
             .unwrap();
         let manager = app.state::<NotifyManager>();
-        let alert = |zone: &str, at_ms: u64| Alert {
-            tag: format!("{zone}|message:s"), account: "me".into(), zone: zone.into(), zone_label: zone.into(),
-            zone_host: format!("{zone}.example"), avatar: None, title: "Alice".into(), body: format!("Message {at_ms}"),
-            level: AlertLevel::Sound, target: AlertTarget::Message { session_id: "s".into(), entity_id: None }, at_ms,
-        };
-        manager.record_recent(&[alert("home", 1), alert("work", 2)]);
+        manager.record_recent(&[alert("home", "s", 1), alert("work", "s", 2)]);
         assert!(manager.has_recent());
         assert_eq!(manager.recent().len(), 2);
 
@@ -427,7 +481,43 @@ mod tests {
         assert!(!manager.has_recent());
         assert!(manager.recent().is_empty());
 
-        manager.record_recent(&[alert("work", 3)]);
-        assert_eq!(manager.recent(), [alert("work", 3)]);
+        manager.record_recent(&[alert("work", "s", 3)]);
+        assert_eq!(manager.recent(), [alert("work", "s", 3)]);
+    }
+
+    #[test]
+    fn reading_one_message_leaves_other_conversations_zones_accounts_and_tasks() {
+        let manager = NotifyManager { inner: Mutex::default(), stream: reqwest::Client::new() };
+        let key = ZoneKey { account: "me".into(), zone: "home".into() };
+        let read = alert("home", "chat", 1);
+        let unread = alert("home", "other", 2);
+        let work = alert("work", "chat", 1);
+        let other_user = Alert { account: "guest".into(), ..read.clone() };
+        let task = Alert {
+            tag: "home|task:job".into(),
+            target: AlertTarget::Task { task_id: "job".into() },
+            ..read.clone()
+        };
+        manager.record_recent(&[read, unread.clone(), work.clone(), other_user.clone(), task.clone()]);
+        let pending: HashSet<_> = manager.pending_messages(&key).into_iter().collect();
+        assert_eq!(pending, HashSet::from([message_ref("chat", 1), message_ref("other", 2)]));
+
+        let read = HashSet::from([message_ref("chat", 1)]);
+        assert!(manager.remove_read_messages(&key, &read));
+        assert!(!manager.remove_read_messages(&key, &read));
+        assert_eq!(manager.recent(), [task, other_user, work, unread]);
+    }
+
+    #[test]
+    fn a_delayed_read_for_an_old_message_keeps_its_newer_replacement() {
+        let manager = NotifyManager { inner: Mutex::default(), stream: reqwest::Client::new() };
+        let key = ZoneKey { account: "me".into(), zone: "home".into() };
+        manager.record_recent(&[alert("home", "chat", 1)]);
+        let previous = manager.pending_messages(&key).into_iter().collect();
+        let newer = alert("home", "chat", 2);
+        manager.record_recent(std::slice::from_ref(&newer));
+
+        assert!(!manager.remove_read_messages(&key, &previous));
+        assert_eq!(manager.recent(), [newer]);
     }
 }

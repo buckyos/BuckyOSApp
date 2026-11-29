@@ -18,13 +18,40 @@ pub enum AlertLevel {
     Urgent,
 }
 
+/// A tray row is replaced per session, but only its own mailbox record can be read.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MessageRef {
+    pub session_id: String,
+    /// Native bookkeeping. Opening a notification only needs the session.
+    #[serde(skip)]
+    pub record_id: Option<String>,
+}
+
+impl MessageRef {
+    /// What the current session page establishes; an older record or an unlisted session
+    /// can still be unread.
+    pub fn read_in(&self, sessions: &[SessionItem]) -> Option<bool> {
+        let session = sessions.iter().find(|session| session.session_id == self.session_id)?;
+        if let Some(last) = &session.last_record {
+            if self.record_id.is_some() && self.record_id == last.record.record_id {
+                return last.record.is_read();
+            }
+        }
+        (session.unread_count == 0).then_some(true)
+    }
+}
+
 /// Where a click on an alert goes; the local page turns it into an open request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AlertTarget {
     /// The notification's own page (`source.link`) or its card.
     Notify { notify_id: String, link: Option<String> },
-    Message { session_id: String, entity_id: Option<String> },
+    Message {
+        #[serde(flatten)]
+        message: MessageRef,
+        entity_id: Option<String>,
+    },
     Task { task_id: String },
     /// Several events at once, or a download: the Activity page.
     Activity,
@@ -157,7 +184,6 @@ pub fn new_notifies(seen: &mut Seen, open: &[NotifyItem]) -> Vec<NotifyItem> {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SessionItem {
     pub session_id: String,
-    #[serde(default)]
     pub unread_count: u64,
     #[serde(default)]
     pub state: SessionStateItem,
@@ -186,6 +212,8 @@ pub struct LastRecord {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RecordItem {
     #[serde(default)]
+    pub record_id: Option<String>,
+    #[serde(default)]
     pub box_kind: String,
     #[serde(default)]
     pub msg_kind: Option<String>,
@@ -199,6 +227,16 @@ pub struct RecordItem {
     pub sort_key: u64,
     #[serde(default)]
     pub created_at_ms: u64,
+}
+
+impl RecordItem {
+    pub fn is_read(&self) -> Option<bool> {
+        match self.state.as_str() {
+            "READ" | "ARCHIVED" | "DELETED" => Some(true),
+            "UNREAD" | "READING" => Some(false),
+            _ => None,
+        }
+    }
 }
 
 impl SessionItem {
@@ -419,7 +457,10 @@ mod tests {
         })).unwrap();
         assert!(alert.avatar.is_none());
         assert!(alert.zone_host.is_empty());
-        assert!(matches!(alert.target, AlertTarget::Message { session_id, .. } if session_id == "s"));
+        assert!(matches!(
+            alert.target,
+            AlertTarget::Message { message: MessageRef { session_id, record_id: None }, .. } if session_id == "s"
+        ));
     }
 
     #[test]
@@ -441,6 +482,22 @@ mod tests {
         assert_eq!(notify("a", "normal", 1).alert_level(), Some(AlertLevel::Silent));
         assert_eq!(notify("a", "timely", 1).alert_level(), Some(AlertLevel::Sound));
         assert_eq!(notify("a", "urgent", 1).alert_level(), Some(AlertLevel::Urgent));
+    }
+
+    #[test]
+    fn a_read_record_is_removed_even_while_its_conversation_has_other_unread_messages() {
+        let message = MessageRef { session_id: "s".into(), record_id: Some("r1".into()) };
+        let mut row = session("s", 1, 2, "READ");
+        row.last_record.as_mut().unwrap().record.record_id = Some("r1".into());
+        assert_eq!(message.read_in(std::slice::from_ref(&row)), Some(true));
+
+        row.last_record.as_mut().unwrap().record.record_id = Some("r2".into());
+        assert_eq!(message.read_in(std::slice::from_ref(&row)), None);
+
+        let legacy = MessageRef { session_id: "s".into(), record_id: None };
+        assert_eq!(legacy.read_in(std::slice::from_ref(&row)), None);
+        row.unread_count = 0;
+        assert_eq!(legacy.read_in(&[row]), Some(true));
     }
 
     #[test]

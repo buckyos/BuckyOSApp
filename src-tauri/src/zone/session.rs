@@ -759,20 +759,20 @@ fn callback_url(target: &str, sso_nonce: &str) -> Result<String, ZoneError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use futures::future::BoxFuture;
     use std::collections::VecDeque;
 
     /// Answers kRPC methods from a script and records what was asked.
     #[derive(Default)]
-    struct Script {
+    pub(crate) struct Script {
         answers: Mutex<HashMap<String, VecDeque<Result<Value, ZoneError>>>>,
         asked: Mutex<Vec<(String, Value)>>,
     }
 
     impl Script {
-        fn answer(&self, method: &str, answer: Result<Value, ZoneError>) {
+        pub(crate) fn answer(&self, method: &str, answer: Result<Value, ZoneError>) {
             self.answers.lock().unwrap().entry(method.into()).or_default().push_back(answer);
         }
         fn asked(&self, method: &str) -> Vec<Value> {
@@ -825,6 +825,14 @@ mod tests {
 
     fn identity() -> Value {
         json!({ "kind": "account", "user_id": "alice", "did": "did:bns:alice", "show_name": "Alice", "user_type": "user" })
+    }
+
+    pub(crate) async fn signed_in_fixture() -> (Arc<Script>, Sessions, ZoneKey) {
+        let (script, sessions, key, _) = fixture();
+        script.answer("login_by_password", Ok(pair(900, "a")));
+        script.answer("auth.current_identity", Ok(identity()));
+        sessions.login(&key, "bob.example", credential()).await.unwrap();
+        (script, sessions, key)
     }
 
     #[tokio::test]

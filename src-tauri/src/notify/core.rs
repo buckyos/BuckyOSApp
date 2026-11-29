@@ -1,7 +1,7 @@
 //! One Zone's notifications: connect, read, decide, tell. Nothing here knows Tauri, so that the
 //! same code runs in the client and in Android's notification process (TODO N7).
 
-use futures::future::BoxFuture;
+use futures::{future::BoxFuture, stream, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::model::{
     clip, event_source, finished_tasks, kevent_segment, new_messages, new_notifies, notifying_schemas, Alert, AlertLevel, AlertTarget,
-    NotifyItem, Seen, SessionItem, Source, Summary, TaskItem,
+    LastRecord, MessageRef, NotifyItem, Seen, SessionItem, Source, Summary, TaskItem,
 };
 use crate::zone::api::{network_error, now_ms, ZoneError};
 use crate::zone::session::Sessions;
@@ -24,6 +24,8 @@ const NAMES_FOR: Duration = Duration::from_secs(300);
 const TASK_LOOKBACK_MS: u64 = 7 * 24 * 3_600_000;
 /// A conversation shown in a focused window is read within this time; its alert is dropped then.
 const READ_GRACE: Duration = Duration::from_millis(1500);
+/// A slow lookup for an older message must not hold the event stream until every RPC times out.
+const READ_LOOKUP_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -94,6 +96,11 @@ pub trait Host: Send + Sync {
     fn changed(&self, zone: &ZoneHandle, what: Changed);
     /// Whether the Zone's Message Hub is what the user looks at.
     fn messages_in_front(&self, zone: &ZoneHandle) -> bool;
+    /// The message previews still waiting in the tray for this account and Zone.
+    fn pending_messages(&self, _zone: &ZoneHandle) -> Vec<MessageRef> {
+        Vec::new()
+    }
+    fn messages_read(&self, _zone: &ZoneHandle, _read: &HashSet<MessageRef>) {}
     fn alerts(&self, zone: &ZoneHandle, alerts: Vec<Alert>);
 }
 
@@ -178,6 +185,17 @@ impl Reader {
         self.owner().ok_or_else(|| ZoneError::Protocol("no identity in the Zone".into()))
     }
 
+    async fn list_sessions(&self, owner: &str, with_object: bool) -> Result<Vec<SessionItem>, ZoneError> {
+        let page = self
+            .call(
+                "msg-center",
+                "msg.list_sessions",
+                json!({ "owner": owner, "limit": 50, "with_object": with_object, "lifecycle": "all", "order_by": "activity" }),
+            )
+            .await?;
+        Ok(parse_items(&page, "items"))
+    }
+
     async fn poll(&mut self, with_tasks: bool) -> Result<(), ZoneError> {
         let (owner, user_id) = self.identity().await?;
         // Nothing counts as told before it was shown: what fails on the way is read again.
@@ -185,14 +203,8 @@ impl Reader {
 
         let open = self.call("msg-center", "notify.list", json!({ "status": ["open"], "limit": 100 })).await?;
         let open: Vec<NotifyItem> = parse_items(&open, "items");
-        let sessions = self
-            .call(
-                "msg-center",
-                "msg.list_sessions",
-                json!({ "owner": owner, "limit": 50, "with_object": true, "lifecycle": "all", "order_by": "activity" }),
-            )
-            .await?;
-        let sessions: Vec<SessionItem> = parse_items(&sessions, "items");
+        let pending = self.host.pending_messages(&self.handle);
+        let sessions = self.list_sessions(&owner, true).await?;
 
         let mut alerts = Vec::new();
         for item in new_notifies(&mut seen, &open) {
@@ -241,7 +253,12 @@ impl Reader {
             self.host.save_seen(&self.handle, &seen);
             self.seen = seen;
         }
-        self.show(alerts).await;
+        futures::join!(self.show(&owner, alerts), async {
+            let read = self.read_messages(pending, &sessions).await;
+            if !read.is_empty() {
+                self.host.messages_read(&self.handle, &read);
+            }
+        });
         unread
     }
 
@@ -275,7 +292,10 @@ impl Reader {
             clip(&title, 120),
             body,
             AlertLevel::Sound,
-            AlertTarget::Message { session_id: session.session_id.clone(), entity_id: peer },
+            AlertTarget::Message {
+                message: MessageRef { session_id: session.session_id.clone(), record_id: record.record_id },
+                entity_id: peer,
+            },
         );
         alert.avatar = avatar;
         alert
@@ -420,35 +440,64 @@ impl Reader {
         Ok(Summary::counted(open, sessions, &muted))
     }
 
-    async fn show(&self, mut alerts: Vec<Alert>) {
-        let messages: Vec<String> = alerts
+    async fn show(&self, owner: &str, mut alerts: Vec<Alert>) {
+        let messages: Vec<_> = alerts
             .iter()
             .filter_map(|alert| match &alert.target {
-                AlertTarget::Message { session_id, .. } => Some(session_id.clone()),
+                AlertTarget::Message { message, .. } => Some(message.clone()),
                 _ => None,
             })
             .collect();
         if !messages.is_empty() && self.host.messages_in_front(&self.handle) {
             tokio::time::sleep(READ_GRACE).await;
-            let read = self.read_meanwhile(&messages).await;
-            alerts.retain(|alert| !matches!(&alert.target, AlertTarget::Message { session_id, .. } if read.contains(session_id)));
+            let pending = self.host.pending_messages(&self.handle);
+            if let Ok(sessions) = self.list_sessions(owner, false).await {
+                let mut read = self.read_messages(messages, &sessions).await;
+                read.extend(pending.into_iter().filter(|message| message.read_in(&sessions) == Some(true)));
+                if !read.is_empty() {
+                    self.host.messages_read(&self.handle, &read);
+                    alerts.retain(|alert| !matches!(&alert.target, AlertTarget::Message { message, .. } if read.contains(message)));
+                }
+            }
         }
         if !alerts.is_empty() {
             self.host.alerts(&self.handle, alerts);
         }
     }
 
-    async fn read_meanwhile(&self, session_ids: &[String]) -> HashSet<String> {
-        let Some((owner, _)) = self.owner() else { return HashSet::new() };
-        let answer = self
-            .call("msg-center", "msg.list_sessions", json!({ "owner": owner, "limit": 50, "lifecycle": "all", "order_by": "activity" }))
-            .await;
-        let Ok(answer) = answer else { return HashSet::new() };
-        parse_items::<SessionItem>(&answer, "items")
-            .into_iter()
-            .filter(|session| session.unread_count == 0 && session_ids.contains(&session.session_id))
-            .map(|session| session.session_id)
-            .collect()
+    async fn read_messages(&self, messages: Vec<MessageRef>, sessions: &[SessionItem]) -> HashSet<MessageRef> {
+        let mut read = HashSet::new();
+        let mut unknown = Vec::new();
+        for message in messages {
+            match message.read_in(sessions) {
+                Some(true) => {
+                    read.insert(message);
+                }
+                None if message.record_id.is_some() => unknown.push(message),
+                _ => {}
+            }
+        }
+        if unknown.is_empty() {
+            return read;
+        }
+        // A session can fall off the activity page, or a newer record can hide this one.
+        // Only look up the remaining records. Failed or unfinished checks wait for the next poll.
+        let checks = stream::iter(unknown)
+            .map(|message| async move {
+                let params = json!({ "record_id": message.record_id, "with_object": false });
+                let answer = self.call("msg-center", "msg.get_record", params).await.ok()?;
+                let item: LastRecord = serde_json::from_value(answer).ok()?;
+                (item.record.record_id == message.record_id && item.record.is_read() == Some(true)).then_some(message)
+            })
+            .buffer_unordered(4)
+            .take_until(tokio::time::sleep(READ_LOOKUP_BUDGET));
+        futures::pin_mut!(checks);
+        while let Some(result) = checks.next().await {
+            if let Some(message) = result {
+                read.insert(message);
+            }
+        }
+        read
     }
 }
 
@@ -620,6 +669,56 @@ fn event_of(line: &[u8]) -> Option<Source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn a_poll_without_new_alerts_removes_a_read_message_outside_the_session_page() {
+        use crate::notify::{ClientHost, NotifyManager};
+        use crate::zone::session::tests::signed_in_fixture;
+        use tauri::{Manager, test::{mock_builder, mock_context, noop_assets}};
+
+        let (rpc, sessions, key) = signed_in_fixture().await;
+        let zone = ZoneHandle {
+            record: serde_json::from_value(json!({ "did": key.zone, "host": "bob.example", "source": "manual" })).unwrap(),
+            key,
+        };
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .manage(NotifyManager { inner: Default::default(), stream: reqwest::Client::new() })
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let host = Arc::new(ClientHost { app: app.handle().clone() });
+        let mut reader = Reader::new(host, Arc::new(sessions), reqwest::Client::new(), zone.clone());
+        reader.seen.primed = true;
+        let session = serde_json::from_value(json!({
+            "session_id": "older", "unread_count": 1,
+            "last_record": { "record": { "record_id": "r1", "box_kind": "INBOX", "state": "UNREAD", "from": "did:bns:bob" } }
+        })).unwrap();
+        rpc.answer("contact.list_contacts", Ok(json!([])));
+        rpc.answer("group.list_by_member", Ok(json!({})));
+        let alert = reader.message_alert("did:bns:alice", &session).await;
+        assert_eq!(serde_json::to_value(&alert.target).unwrap(), json!({
+            "kind": "message", "session_id": "older", "entity_id": "did:bns:bob"
+        }));
+        let manager = app.state::<NotifyManager>();
+        manager.record_recent(std::slice::from_ref(&alert));
+
+        // Other conversations keep the aggregate count unchanged, even on the final read.
+        let record = |id, state| json!({ "record": { "session_id": "older", "record_id": id, "state": state } });
+        for (answer, keeps_alert) in [
+            (Ok(record("r1", "UNREAD")), true),
+            (Err(ZoneError::Network("offline".into())), true),
+            (Ok(record("wrong-id", "READ")), true),
+            (Ok(record("r1", "READ")), false),
+        ] {
+            rpc.answer("notify.list", Ok(json!({ "items": [] })));
+            rpc.answer("msg.list_sessions", Ok(json!({ "items": [{ "session_id": "another", "unread_count": 1 }] })));
+            rpc.answer("notify.summary", Ok(json!({ "messages": { "unread": 3 }, "notify": {} })));
+            rpc.answer("msg.get_record", answer);
+            reader.poll(false).await.unwrap();
+            assert_eq!(manager.has_recent(), keeps_alert);
+        }
+    }
 
     #[test]
     fn reads_stream_lines() {
