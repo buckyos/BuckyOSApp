@@ -16,6 +16,8 @@
     "log:default",
     "allow-tray-popover-hover",
     "allow-tray-popover-open",
-    "allow-notify-recent"
+    "allow-notify-recent",
+    "allow-notify-clear-recent",
+    "allow-zone-image"
   ]
 }

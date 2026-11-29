@@ -114,11 +114,29 @@ pub fn make_alert(zone: &ZoneHandle, tag: &str, title: String, body: String, lev
         account: zone.key.account.clone(),
         zone: zone.key.zone.clone(),
         zone_label: zone_label(zone),
+        zone_host: zone.host().into(),
+        avatar: zone.record.icon.clone(),
         title,
         body,
         level,
         target,
         at_ms: now_ms(),
+    }
+}
+
+#[derive(Clone, Default)]
+struct AlertProfile {
+    name: Option<String>,
+    avatar: Option<String>,
+}
+
+impl AlertProfile {
+    fn display_name(&self, did: &str, fallback: Option<&str>) -> String {
+        self.name
+            .as_deref()
+            .or_else(|| fallback.map(str::trim).filter(|name| !name.is_empty()))
+            .unwrap_or_else(|| did.rsplit(':').next().unwrap_or(did))
+            .to_owned()
     }
 }
 
@@ -130,7 +148,7 @@ struct Reader {
     seen: Seen,
     schemas: Option<(Instant, HashSet<(String, u64)>)>,
     tasks_at: Option<Instant>,
-    names: Option<(Instant, HashMap<String, String>)>,
+    profiles: Option<(Instant, HashMap<String, AlertProfile>)>,
     muted: HashMap<String, (Instant, bool)>,
     has_summary: bool,
 }
@@ -138,7 +156,7 @@ struct Reader {
 impl Reader {
     fn new(host: Arc<dyn Host>, sessions: Arc<Sessions>, stream: reqwest::Client, handle: ZoneHandle) -> Self {
         let seen = host.load_seen(&handle);
-        Self { host, sessions, stream, handle, seen, schemas: None, tasks_at: None, names: None, muted: HashMap::new(), has_summary: true }
+        Self { host, sessions, stream, handle, seen, schemas: None, tasks_at: None, profiles: None, muted: HashMap::new(), has_summary: true }
     }
 
     async fn call(&self, service: &str, method: &str, params: Value) -> Result<Value, ZoneError> {
@@ -180,14 +198,20 @@ impl Reader {
         for item in new_notifies(&mut seen, &open) {
             if let Some(level) = item.alert_level() {
                 let (title, body) = item.title_and_body();
-                alerts.push(make_alert(
+                let mut alert = make_alert(
                     &self.handle,
                     &format!("notify:{}", item.notify_id),
                     clip(&title, 120),
                     clip(&body, 240),
                     level,
                     AlertTarget::Notify { notify_id: item.notify_id.clone(), link: item.source.link.clone() },
-                ));
+                );
+                if cfg!(desktop) {
+                    if let Some(agent) = item.source.agent_did.as_deref() {
+                        alert.avatar = self.profile_of(&owner, agent).await.avatar.or(alert.avatar);
+                    }
+                }
+                alerts.push(alert);
             }
         }
         for session in new_messages(&mut seen, &sessions) {
@@ -229,38 +253,50 @@ impl Reader {
             .peer_did
             .clone()
             .or_else(|| (!session.is_group() && !record.from.is_empty()).then(|| record.from.clone()));
-        let sender = self.name_of(owner, &record.from, record.from_name.as_deref()).await;
-        let title = match (session.is_group(), &peer) {
-            (true, Some(group)) => self.name_of(owner, group, session.state.title.as_deref()).await,
-            _ => sender.clone(),
+        let sender = self.profile_of(owner, &record.from).await;
+        let sender_name = sender.display_name(&record.from, record.from_name.as_deref());
+        let (title, avatar) = match (session.is_group(), &peer) {
+            (true, Some(group)) => {
+                let profile = self.profile_of(owner, group).await;
+                (profile.display_name(group, session.state.title.as_deref()), profile.avatar)
+            }
+            _ => (sender_name.clone(), sender.avatar),
         };
         let mut body = session.preview();
         if body.is_empty() {
             body = labels.new_message;
         }
         if session.is_group() {
-            body = format!("{sender}: {body}");
+            body = format!("{sender_name}: {body}");
         }
-        make_alert(
+        let mut alert = make_alert(
             &self.handle,
             &format!("message:{}", session.session_id),
             clip(&title, 120),
             body,
             AlertLevel::Sound,
             AlertTarget::Message { session_id: session.session_id.clone(), entity_id: peer },
-        )
+        );
+        alert.avatar = avatar;
+        alert
     }
 
-    /// The contact or group name of a DID, else the name the message came with, else the DID's
-    /// own last part.
-    async fn name_of(&mut self, owner: &str, did: &str, fallback: Option<&str>) -> String {
-        let fresh = self.names.as_ref().is_some_and(|(at, _)| at.elapsed() < NAMES_FOR);
+    /// The contact or group profile for a DID, cached per Zone.
+    async fn profile_of(&mut self, owner: &str, did: &str) -> AlertProfile {
+        let fresh = self.profiles.as_ref().is_some_and(|(at, _)| at.elapsed() < NAMES_FOR);
         if !fresh {
-            let mut names = HashMap::new();
+            let mut profiles = HashMap::new();
             if let Ok(contacts) = self.call("msg-center", "contact.list_contacts", json!({ "query": {}, "contact_mgr_owner": owner })).await {
                 for contact in contacts.as_array().into_iter().flatten() {
-                    if let (Some(did), Some(name)) = (text(contact, "did"), text(contact, "name")) {
-                        names.insert(did, name);
+                    if let Some(did) = text(contact, "did") {
+                        let profile = AlertProfile { name: text(contact, "name"), avatar: text(contact, "avatar") };
+                        // A tunnel message may identify the sender by their bound endpoint.
+                        for binding in contact.get("bindings").and_then(Value::as_array).into_iter().flatten() {
+                            if let Some(endpoint) = text(binding, "endpoint_did") {
+                                profiles.entry(endpoint).or_insert_with(|| profile.clone());
+                            }
+                        }
+                        profiles.insert(did, profile);
                     }
                 }
             }
@@ -274,19 +310,23 @@ impl Reader {
                     .filter_map(|item| item.get("doc_cache"))
                     .map(|cache| cache.get("doc").unwrap_or(cache));
                 for doc in hosted.chain(joined) {
-                    let name = doc.get("profile").and_then(|profile| text(profile, "name"));
-                    if let (Some(did), Some(name)) = (text(doc, "id"), name) {
-                        names.insert(did, name);
+                    if let (Some(did), Some(profile)) = (text(doc, "id"), doc.get("profile")) {
+                        let cached = profiles.entry(did).or_default();
+                        if let Some(name) = text(profile, "name") {
+                            cached.name = Some(name);
+                        }
+                        if let Some(avatar) = text(profile, "avatar").or_else(|| text(profile, "icon")) {
+                            cached.avatar = Some(avatar);
+                        }
                     }
                 }
             }
-            self.names = Some((Instant::now(), names));
+            self.profiles = Some((Instant::now(), profiles));
         }
-        self.names
+        self.profiles
             .as_ref()
-            .and_then(|(_, names)| names.get(did).cloned())
-            .or_else(|| fallback.map(str::trim).filter(|name| !name.is_empty()).map(str::to_string))
-            .unwrap_or_else(|| did.rsplit(':').next().unwrap_or(did).to_string())
+            .and_then(|(_, profiles)| profiles.get(did).cloned())
+            .unwrap_or_default()
     }
 
     async fn is_muted(&mut self, owner: &str, session_id: &str) -> bool {

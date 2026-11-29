@@ -324,11 +324,10 @@ export default {
         self_suffix: " (Это устройство)",
     },
     tray: {
+        popover_title: "Недавние уведомления",
+        popover_clear: "Очистить всё",
         popover_all: "Показать события",
         unread: "Непрочитано: {count}",
-        menu: {
-            notifications: "Недавние уведомления",
-        },
     },
     tabs: {
         home: "Главная",

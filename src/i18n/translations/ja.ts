@@ -324,11 +324,10 @@ export default {
         self_suffix: "（このデバイス）",
     },
     tray: {
+        popover_title: "最近の通知",
+        popover_clear: "すべてクリア",
         popover_all: "アクティビティを表示",
         unread: "未読 {count} 件",
-        menu: {
-            notifications: "最近の通知",
-        },
     },
     tabs: {
         home: "ホーム",

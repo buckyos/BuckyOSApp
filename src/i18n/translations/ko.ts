@@ -324,11 +324,10 @@ export default {
         self_suffix: " (이 장치)",
     },
     tray: {
+        popover_title: "최근 알림",
+        popover_clear: "모두 지우기",
         popover_all: "활동 보기",
         unread: "읽지 않음 {count}개",
-        menu: {
-            notifications: "최근 알림",
-        },
     },
     tabs: {
         home: "홈",

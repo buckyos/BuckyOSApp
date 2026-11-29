@@ -16,6 +16,7 @@ export interface NotifyLabels {
 
 export const notifyStatus = () => invoke<ZoneNotifyStatus[]>("notify_status");
 export const recentAlerts = () => invoke<Alert[]>("notify_recent");
+export const clearRecentAlerts = () => invoke<void>("notify_clear_recent");
 export const setNotifyLabels = (labels: NotifyLabels) => invoke<void>("notify_set_labels", { labels });
 export const notifySettings = () => invoke<{ enabled: boolean }>("notify_settings");
 /** Turning on asks the system for permission; false when it was refused. */

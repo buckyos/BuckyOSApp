@@ -335,11 +335,10 @@ const es = {
         self_suffix: " (Este dispositivo)",
     },
     tray: {
+        popover_title: "Notificaciones recientes",
+        popover_clear: "Borrar todo",
         popover_all: "Ver la actividad",
         unread: "{count} sin leer",
-        menu: {
-            notifications: "Notificaciones recientes",
-        },
     },
     tabs: {
         home: "Inicio",

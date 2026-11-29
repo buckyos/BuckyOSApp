@@ -23,7 +23,7 @@ function flat(dict: Dict, prefix = ""): Map<string, string> {
 const placeholders = (text: string) => [...text.matchAll(/\{\{(.*?)\}\}/g)].map((match) => match[1].trim()).sort();
 const english = flat(en as Dict);
 /** The tray menu of the local services is only there in English and Chinese; elsewhere it falls back to English. */
-const inSections = (key: string) => !/^tray\.(?!popover_all$|menu\.notifications$)/.test(key);
+const inSections = (key: string) => !/^tray\.(?!popover_(?:all|clear|title)$)/.test(key);
 
 describe.each(Object.entries({ zh, "zh-TW": zhTW, es, fr, de, ko, ja, ru }))("%s", (_locale, dict) => {
     const texts = flat(dict as Dict);

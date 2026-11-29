@@ -12,6 +12,8 @@ export interface Alert {
     account: string;
     zone: string;
     zoneLabel: string;
+    zoneHost?: string;
+    avatar?: string | null;
     title: string;
     body: string;
     level: AlertLevel;

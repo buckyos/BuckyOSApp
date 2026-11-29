@@ -324,11 +324,10 @@ export default {
         self_suffix: "（本機）",
     },
     tray: {
+        popover_title: "最近的通知",
+        popover_clear: "全部清除",
         popover_all: "查看動態",
         unread: "{count} 則未讀",
-        menu: {
-            notifications: "最近的通知",
-        },
     },
     tabs: {
         home: "首頁",

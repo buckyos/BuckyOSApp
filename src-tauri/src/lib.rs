@@ -245,6 +245,7 @@ pub fn run() {
         deeplink::deeplink_ready,
         notify::notify_status,
         notify::notify_recent,
+        notify::notify_clear_recent,
         notify::notify_set_labels,
         notify::notify_settings,
         notify::notify_set_enabled,

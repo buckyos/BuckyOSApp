@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{
     image::Image,
     menu::{
-        CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItem, MenuItemBuilder, Submenu,
+        CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, Submenu,
         SubmenuBuilder,
     },
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
@@ -52,16 +52,15 @@ pub const TRAY_STATE_EVENT: &str = "buckyos://tray-state";
 /// Asks the local page to show one of its tabs.
 pub const TRAY_SHOW_EVENT: &str = "buckyos://tray-show";
 const POPOVER_LABEL: &str = "aux_tray";
-const POPOVER_WIDTH: f64 = 340.0;
-const POPOVER_ROW: f64 = 64.0;
-/// The row below the notifications that leads to Activity.
-const POPOVER_ALL: f64 = 44.0;
-const POPOVER_PADDING: f64 = 16.0;
-const POPOVER_ROWS: usize = 5;
+// The corresponding row and section sizes are in windows.css.
+const POPOVER_WIDTH: f64 = 368.0;
+const POPOVER_ROW: f64 = 56.0;
+const POPOVER_ZONE: f64 = 32.0;
+const POPOVER_FRAME: f64 = 2.0 + 48.0 + 38.0; // border, header, footer
+const POPOVER_MAX_HEIGHT: f64 = 440.0;
 /// The pointer may cross the gap between the icon and the popover.
 const POPOVER_LEAVE: Duration = Duration::from_millis(450);
 const FLASH: Duration = Duration::from_millis(600);
-const MENU_ALERTS: usize = 5;
 
 const ICON_BYTES: &[u8] = include_bytes!("../icons/32x32.png");
 
@@ -127,7 +126,7 @@ pub struct TrayLabels {
     pub title_starting: String,
     pub title_stopping: String,
     pub title_refreshing: String,
-    /// Status text shown in the menu's first (disabled) item.
+    /// Status text shown at the top of the local services submenu.
     /// Composed as `<status_text>（<deployment_text>）` when the
     /// deployment text is non-empty.
     pub status_running: String,
@@ -156,8 +155,6 @@ pub struct TrayLabels {
     pub action_autostart: String,
     pub action_open_app: String,
     pub action_quit: String,
-    /// Heading of the recent notifications in the menu.
-    pub notifications: String,
     /// What the icon says about unread things; with `{count}`.
     pub unread: String,
 }
@@ -186,8 +183,15 @@ pub struct TrayState {
 /// Not every platform reports each pointer enter, so a move over the icon opens the popover too.
 #[derive(Default)]
 struct PopoverState {
+    /// Kept while the pointer moves from the icon to the window.
+    anchor: Option<tauri::Rect>,
+    height: Option<f64>,
     opening: bool,
     inside: bool,
+    /// The desktop may deliver the icon's leave event after the webview's pointer enter.
+    over_window: bool,
+    /// The system tray can take focus on mouse-down, before we receive the click.
+    main_focused: bool,
     /// The icon was clicked; nothing pops up until the pointer left it.
     clicked: bool,
 }
@@ -197,15 +201,12 @@ struct TrayInner {
     deployment: DeploymentMode,
     autostart: Option<bool>,
     labels: TrayLabels,
+    has_recent: bool,
     tray: Option<TrayIcon<Wry>>,
     items: Option<TrayMenuItems>,
 }
 
 struct TrayMenuItems {
-    menu: Menu<Wry>,
-    alerts: Vec<MenuItem<Wry>>,
-    alerts_heading: MenuItem<Wry>,
-    alerts_shown: usize,
     status: MenuItem<Wry>,
     start: MenuItem<Wry>,
     stop: MenuItem<Wry>,
@@ -228,6 +229,7 @@ impl TrayState {
                 deployment: DeploymentMode::Unknown,
                 autostart: None,
                 labels: TrayLabels::default(),
+                has_recent: false,
                 tray: None,
                 items: None,
             }),
@@ -313,12 +315,14 @@ fn install_tray(app: &AppHandle, state: &TrayState) -> CommandResult<()> {
     let mut actions_builder = SubmenuBuilder::with_id(
         app,
         "tray_actions",
-        &or_default(&labels.submenu_actions, "Actions"),
+        &or_default(&labels.submenu_actions, "Local services"),
     )
+    .item(&status_item)
+    .item(&refresh_item)
+    .separator()
     .item(&start_item)
     .item(&stop_item)
-    .item(&restart_item)
-    .item(&refresh_item);
+    .item(&restart_item);
     if cfg!(target_os = "macos") {
         actions_builder = actions_builder
             .separator()
@@ -344,27 +348,12 @@ fn install_tray(app: &AppHandle, state: &TrayState) -> CommandResult<()> {
     .map_err(|e| CommandErrors::internal(format!("tray quit item: {e}")))?;
 
     let menu = MenuBuilder::new(app)
-        .item(&status_item)
-        .separator()
-        .item(&actions_submenu)
         .item(&open_app_item)
+        .item(&actions_submenu)
         .separator()
         .item(&quit_item)
         .build()
         .map_err(|e| CommandErrors::internal(format!("tray menu: {e}")))?;
-
-    let alerts_heading = MenuItemBuilder::with_id("tray_alerts", &or_default(&labels.notifications, "Notifications"))
-        .enabled(false)
-        .build(app)
-        .map_err(|e| CommandErrors::internal(format!("tray notifications item: {e}")))?;
-    let mut alert_items = Vec::new();
-    for index in 0..MENU_ALERTS {
-        alert_items.push(
-            MenuItemBuilder::with_id(format!("tray_alert_{index}"), "")
-                .build(app)
-                .map_err(|e| CommandErrors::internal(format!("tray notification item: {e}")))?,
-        );
-    }
 
     let icon = tray_icon(false, true)?;
 
@@ -376,7 +365,7 @@ fn install_tray(app: &AppHandle, state: &TrayState) -> CommandResult<()> {
         .tooltip(or_default(&labels.tooltip, "BuckyOS"))
         .title(title_text(&labels, status))
         .menu(&menu)
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(false)
         .on_menu_event(handle_menu_event)
         .on_tray_icon_event(|tray, event| handle_tray_event(tray.app_handle(), event))
         .build(app)
@@ -384,10 +373,6 @@ fn install_tray(app: &AppHandle, state: &TrayState) -> CommandResult<()> {
 
     guard.tray = Some(tray);
     guard.items = Some(TrayMenuItems {
-        menu,
-        alerts: alert_items,
-        alerts_heading,
-        alerts_shown: 0,
         status: status_item,
         start: start_item,
         stop: stop_item,
@@ -413,6 +398,15 @@ fn uninstall_tray(app: &AppHandle, state: &TrayState) {
         let _ = app.remove_tray_by_id(TRAY_ID);
     }
     state.enabled.store(false, Ordering::Release);
+    drop(guard);
+    {
+        let mut popover = state.popover.lock().expect("tray popover poisoned");
+        popover.inside = false;
+        popover.anchor = None;
+        popover.clicked = false;
+        popover.main_focused = false;
+    }
+    close_popover(app);
 }
 
 fn refresh_menu(state: &TrayState) {
@@ -437,7 +431,7 @@ fn refresh_menu(state: &TrayState) {
         .set_text(&or_default(&labels.action_refresh, "Refresh"));
     let _ = items
         .actions_submenu
-        .set_text(&or_default(&labels.submenu_actions, "Actions"));
+        .set_text(&or_default(&labels.submenu_actions, "Local services"));
     let _ = items
         .open_app
         .set_text(&or_default(&labels.action_open_app, "Open BuckyOS App"));
@@ -464,19 +458,19 @@ fn refresh_menu(state: &TrayState) {
     let _ = items.autostart.set_checked(autostart.unwrap_or(false));
 
     if let Some(tray) = guard.tray.as_ref() {
-        let _ = tray.set_tooltip(tooltip(labels, state.unread.load(Ordering::Acquire)));
+        let _ = tray.set_tooltip(tooltip(labels, state.unread.load(Ordering::Acquire), guard.has_recent));
         let _ = tray.set_title(Some(title_text(labels, status)));
     }
 }
 
 /// Nothing where the popover says it: the two would cover each other.
-fn tooltip(labels: &TrayLabels, unread: u64) -> Option<String> {
+fn tooltip(labels: &TrayLabels, unread: u64, has_recent: bool) -> Option<String> {
     let base = or_default(&labels.tooltip, "BuckyOS");
+    if cfg!(any(target_os = "windows", target_os = "macos")) {
+        return (!has_recent).then_some(base);
+    }
     if unread == 0 {
         return Some(base);
-    }
-    if cfg!(any(target_os = "windows", target_os = "macos")) {
-        return None;
     }
     Some(format!("{base}\n{}", or_default(&labels.unread, "{count} unread").replace("{count}", &badge_text(unread))))
 }
@@ -532,59 +526,24 @@ pub fn notifications_changed<R: Runtime>(app: &AppHandle<R>) {
     let Some(manager) = app.try_state::<NotifyManager>() else { return };
     let Some(state) = app.try_state::<TrayState>() else { return };
     let (unread, urgent) = manager.totals();
-    let recent = manager.recent();
     state.unread.store(unread, Ordering::Release);
     state.urgent.store(urgent, Ordering::Release);
     {
         let mut guard = state.inner.lock().expect("tray state poisoned");
+        guard.has_recent = manager.has_recent();
         if let Some(tray) = guard.tray.as_ref() {
             if !state.flashing.load(Ordering::Acquire) {
                 if let Ok(icon) = tray_icon(unread > 0, true) {
                     let _ = tray.set_icon(Some(icon));
                 }
             }
-            let _ = tray.set_tooltip(tooltip(&guard.labels, unread));
-            // With something unread a left click opens Activity, the right one the menu.
-            let _ = tray.set_show_menu_on_left_click(unread == 0);
+            let _ = tray.set_tooltip(tooltip(&guard.labels, unread, guard.has_recent));
         }
-        show_menu_alerts(&mut guard, &recent);
     }
     if urgent && !state.flashing.swap(true, Ordering::AcqRel) {
         flash(app);
     }
-    if unread == 0 {
-        close_popover(app);
-    }
-    let _ = app.emit_to(POPOVER_LABEL, "tray://alerts", &recent);
-}
-
-fn show_menu_alerts(inner: &mut TrayInner, recent: &[Alert]) {
-    let heading = or_default(&inner.labels.notifications, "Notifications");
-    let Some(items) = inner.items.as_mut() else { return };
-    let _ = items.alerts_heading.set_text(heading);
-    let wanted = recent.len().min(MENU_ALERTS);
-    for (item, alert) in items.alerts.iter().zip(recent) {
-        let text = match alert.body.is_empty() {
-            true => alert.title.clone(),
-            false => format!("{}: {}", alert.title, alert.body),
-        };
-        let _ = item.set_text(crate::notify::model::clip(&text, 48));
-    }
-    // The block of notifications sits at the top: its heading, then the rows.
-    while items.alerts_shown > wanted {
-        items.alerts_shown -= 1;
-        let _ = items.menu.remove(&items.alerts[items.alerts_shown]);
-        if items.alerts_shown == 0 {
-            let _ = items.menu.remove(&items.alerts_heading);
-        }
-    }
-    while items.alerts_shown < wanted {
-        if items.alerts_shown == 0 {
-            let _ = items.menu.insert(&items.alerts_heading, 0);
-        }
-        let _ = items.menu.insert(&items.alerts[items.alerts_shown], items.alerts_shown + 1);
-        items.alerts_shown += 1;
-    }
+    sync_popover(app);
 }
 
 /// Until nothing urgent waits any more.
@@ -612,23 +571,30 @@ fn flash<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-fn handle_tray_event(app: &AppHandle, event: TrayIconEvent) {
+fn handle_tray_event<R: Runtime>(app: &AppHandle<R>, event: TrayIconEvent) {
     let state = app.state::<TrayState>();
-    let unread = state.unread.load(Ordering::Acquire) > 0;
     match event {
-        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } if unread => {
+        TrayIconEvent::Click { button, button_state, .. } => {
             state.popover.lock().expect("tray popover poisoned").clicked = true;
             close_popover(app);
-            show_main_window(app);
-            let _ = app.emit_to("main", TRAY_SHOW_EVENT, "activity");
+            // Every release is one toggle, including both releases of a rapid pair on Windows.
+            if button == MouseButton::Left && button_state == MouseButtonState::Up {
+                let had_focus = state.popover.lock().expect("tray popover poisoned").main_focused;
+                let shown = toggle_main_window(app, had_focus);
+                state.popover.lock().expect("tray popover poisoned").main_focused = shown;
+            }
         }
-        TrayIconEvent::Click { .. } => {
-            state.popover.lock().expect("tray popover poisoned").clicked = true;
-            close_popover(app);
-        }
-        TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } if unread => {
+        TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
             state.hover.fetch_add(1, Ordering::AcqRel);
-            state.popover.lock().expect("tray popover poisoned").inside = true;
+            let focused = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+            {
+                let mut popover = state.popover.lock().expect("tray popover poisoned");
+                popover.inside = true;
+                popover.anchor = Some(rect);
+                if !popover.clicked {
+                    popover.main_focused = focused;
+                }
+            }
             open_popover(app, rect);
         }
         TrayIconEvent::Leave { .. } => {
@@ -636,6 +602,7 @@ fn handle_tray_event(app: &AppHandle, event: TrayIconEvent) {
                 let mut popover = state.popover.lock().expect("tray popover poisoned");
                 popover.clicked = false;
                 popover.inside = false;
+                popover.main_focused = false;
             }
             leave_popover(app);
         }
@@ -643,18 +610,58 @@ fn handle_tray_event(app: &AppHandle, event: TrayIconEvent) {
     }
 }
 
-/// What is unread, next to the icon, while the pointer is there.
-fn open_popover(app: &AppHandle, rect: tauri::Rect) {
-    {
+/// Read the current list on the UI thread. A delayed update from another Zone must not put
+/// cleared rows back, and clicking the tray while a webview is being created must win.
+fn sync_popover<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let recent = handle.state::<NotifyManager>().recent();
+        let height = if recent.is_empty() {
+            None
+        } else {
+            let zones: std::collections::HashSet<_> = recent.iter().map(|alert| &alert.zone).collect();
+            Some(popover_height(recent.len(), zones.len()))
+        };
+        let state = handle.state::<TrayState>();
+        let (resized, anchor, inside, opening) = {
+            let mut popover = state.popover.lock().expect("tray popover poisoned");
+            let resized = popover.height != height;
+            popover.height = height;
+            (resized, popover.anchor, popover.inside, popover.opening)
+        };
+        if let Some(window) = handle.get_webview_window(POPOVER_LABEL) {
+            let _ = handle.emit_to(POPOVER_LABEL, "tray://alerts", &recent);
+            if opening {
+                // The builder reads the latest layout before showing.
+                return;
+            }
+            match (height, anchor) {
+                (None, _) => close_popover(&handle),
+                (Some(height), Some(rect)) if resized => fit_popover(&window, rect, height),
+                _ => {}
+            }
+        } else if let Some(rect) = anchor.filter(|_| inside) {
+            open_popover(&handle, rect);
+        }
+    });
+}
+
+fn popover_height(rows: usize, zones: usize) -> f64 {
+    (POPOVER_FRAME + rows as f64 * POPOVER_ROW + zones as f64 * POPOVER_ZONE).min(POPOVER_MAX_HEIGHT)
+}
+
+/// What recently arrived, next to the icon, while the pointer is there.
+fn open_popover<R: Runtime>(app: &AppHandle<R>, rect: tauri::Rect) {
+    let height = {
         let state = app.state::<TrayState>();
         let mut popover = state.popover.lock().expect("tray popover poisoned");
-        if popover.opening || popover.clicked || app.get_webview_window(POPOVER_LABEL).is_some() {
+        let Some(height) = popover.height else { return };
+        if !state.is_enabled() || popover.opening || popover.clicked || app.get_webview_window(POPOVER_LABEL).is_some() {
             return;
         }
         popover.opening = true;
-    }
-    let rows = app.state::<NotifyManager>().recent().len().min(POPOVER_ROWS);
-    let height = rows as f64 * POPOVER_ROW + POPOVER_ALL + POPOVER_PADDING;
+        height
+    };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let built = WebviewWindowBuilder::new(&app, POPOVER_LABEL, WebviewUrl::App("index.html#/tray-popover".into()))
@@ -664,46 +671,65 @@ fn open_popover(app: &AppHandle, rect: tauri::Rect) {
             .resizable(false)
             .skip_taskbar(true)
             .always_on_top(true)
+            .focusable(false)
             .focused(false)
+            .accept_first_mouse(true)
             .visible(false)
             .build();
-        let inside = {
-            let state = app.state::<TrayState>();
-            let mut popover = state.popover.lock().expect("tray popover poisoned");
-            popover.opening = false;
-            popover.inside
-        };
-        let Ok(window) = built else { return };
-        if !inside {
-            // The pointer left while it was being made.
-            let _ = window.destroy();
-            return;
-        }
-        if let Some((x, y)) = popover_position(&app, rect, height) {
-            let _ = window.set_position(tauri::LogicalPosition::new(x, y));
-        }
-        let _ = window.show();
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let state = handle.state::<TrayState>();
+            let layout = {
+                let mut popover = state.popover.lock().expect("tray popover poisoned");
+                popover.opening = false;
+                popover.height.filter(|_| state.is_enabled() && popover.inside && !popover.clicked)
+                    .map(|height| (popover.anchor.unwrap_or(rect), height))
+            };
+            let Ok(window) = built else { return };
+            if let Some((rect, height)) = layout {
+                fit_popover(&window, rect, height);
+                let _ = window.show();
+            } else {
+                let _ = window.destroy();
+            }
+        });
     });
 }
 
-/// Beside the icon, on the side of the screen that has room.
-fn popover_position(app: &AppHandle, rect: tauri::Rect, height: f64) -> Option<(f64, f64)> {
+/// Beside the icon, using its monitor's scale even if the window was created on another monitor.
+fn fit_popover<R: Runtime>(window: &tauri::WebviewWindow<R>, rect: tauri::Rect, height: f64) {
+    let app = window.app_handle();
+    #[cfg(target_os = "macos")]
+    let position = {
+        // Cocoa's display bounds are in points. Tao scales the global pointer using the
+        // primary display, while tray-icon scales its rectangle using the icon's display.
+        let Ok(Some(primary)) = app.primary_monitor() else { return };
+        let Ok(pointer) = app.cursor_position() else { return };
+        pointer.to_logical::<f64>(primary.scale_factor())
+    };
+    #[cfg(not(target_os = "macos"))]
     let position = rect.position.to_physical::<f64>(1.0);
-    let monitor = app
-        .monitor_from_point(position.x, position.y)
-        .ok()
-        .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten())?;
+    let Some(monitor) = app.monitor_from_point(position.x, position.y).ok().flatten()
+        .or_else(|| app.primary_monitor().ok().flatten()) else { return };
     let scale = monitor.scale_factor();
     let icon = rect.position.to_logical::<f64>(scale);
     let icon_size = rect.size.to_logical::<f64>(scale);
     let screen = monitor.position().to_logical::<f64>(scale);
     let screen_size = monitor.size().to_logical::<f64>(scale);
-    Some(place_popover(
+    let width = POPOVER_WIDTH.min((screen_size.width - 12.0).max(1.0));
+    let height = height.min((screen_size.height - 12.0).max(1.0));
+    let (x, y) = place_popover(
         (icon.x, icon.y, icon_size.width, icon_size.height),
         (screen.x, screen.y, screen_size.width, screen_size.height),
-        (POPOVER_WIDTH, height),
-    ))
+        (width, height),
+    );
+    let position = tauri::LogicalPosition::new(x, y);
+    let size = tauri::LogicalSize::new(width, height);
+    // AppKit positions windows in points, Win32 in physical pixels.
+    #[cfg(not(target_os = "macos"))]
+    let (position, size) = (position.to_physical::<i32>(scale), size.to_physical::<u32>(scale));
+    let _ = window.set_position(position);
+    let _ = window.set_size(size);
 }
 
 type Area = (f64, f64, f64, f64);
@@ -722,13 +748,21 @@ fn leave_popover<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(POPOVER_LEAVE).await;
-        if app.state::<TrayState>().hover.load(Ordering::Acquire) == turn {
-            close_popover(&app);
-        }
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let state = handle.state::<TrayState>();
+            let popover = state.popover.lock().expect("tray popover poisoned");
+            let outside = !popover.inside && !popover.over_window;
+            drop(popover);
+            if outside && state.hover.load(Ordering::Acquire) == turn {
+                close_popover(&handle);
+            }
+        });
     });
 }
 
 fn close_popover<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<TrayState>().popover.lock().expect("tray popover poisoned").over_window = false;
     if let Some(window) = app.get_webview_window(POPOVER_LABEL) {
         let _ = window.destroy();
     }
@@ -737,8 +771,10 @@ fn close_popover<R: Runtime>(app: &AppHandle<R>) {
 /// The pointer entered or left the popover itself.
 #[tauri::command]
 pub fn tray_popover_hover(app: AppHandle, inside: bool) {
+    let state = app.state::<TrayState>();
+    state.popover.lock().expect("tray popover poisoned").over_window = inside;
     if inside {
-        app.state::<TrayState>().hover.fetch_add(1, Ordering::AcqRel);
+        state.hover.fetch_add(1, Ordering::AcqRel);
     } else {
         leave_popover(&app);
     }
@@ -763,13 +799,6 @@ fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         // Only the BuckyOS App process ends. Local services (if any) are
         // NOT affected — see doc/托盘图标需求.md §10.
         "tray_quit" => crate::lifecycle::request_quit(app),
-        id if id.starts_with("tray_alert_") => {
-            let index = id.trim_start_matches("tray_alert_").parse::<usize>().ok();
-            let alert = index.and_then(|index| app.state::<NotifyManager>().recent().into_iter().nth(index));
-            if let Some(alert) = alert {
-                crate::notify::activate(app, &alert);
-            }
-        }
         "tray_start" => emit_action(app, "start"),
         "tray_stop" => emit_action(app, "stop"),
         "tray_restart" => emit_action(app, "restart"),
@@ -800,6 +829,18 @@ fn emit_action(app: &AppHandle, action: &str) {
 fn emit_state(app: &AppHandle) {
     let state = app.state::<TrayState>();
     let _ = app.emit(TRAY_STATE_EVENT, state.snapshot());
+}
+
+fn toggle_main_window<R: Runtime>(app: &AppHandle<R>, had_focus: bool) -> bool {
+    let Some(window) = app.get_webview_window("main") else { return false };
+    let foreground = had_focus || window.is_focused().unwrap_or(false);
+    if foreground && window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true) {
+        let _ = window.hide();
+        false
+    } else {
+        show_main_window(app);
+        true
+    }
 }
 
 pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
@@ -1151,12 +1192,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn popover_sizing_accounts_for_zone_headings_and_caps_the_scroll_area() {
+        assert_eq!(popover_height(1, 1), 176.0);
+        assert_eq!(popover_height(3, 2), 320.0);
+        assert_eq!(popover_height(20, 5), POPOVER_MAX_HEIGHT);
+    }
+
+    #[test]
     fn the_popover_stays_on_the_screen() {
         let screen = (0.0, 0.0, 1280.0, 800.0);
         // a menu bar at the top
         assert_eq!(place_popover((987.0, 0.0, 34.0, 30.0), screen, (340.0, 200.0)), (834.0, 36.0));
         // a task bar at the bottom right
         assert_eq!(place_popover((1250.0, 770.0, 24.0, 24.0), screen, (340.0, 200.0)), (934.0, 564.0));
+    }
+
+    #[test]
+    fn one_toggle_per_primary_release_with_or_without_unread() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+
+        let app = mock_builder()
+            .manage(TrayState::new())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        WebviewWindowBuilder::new(&app, "main", WebviewUrl::default()).build().unwrap();
+        let state = app.state::<TrayState>();
+        let shown = || state.popover.lock().unwrap().main_focused;
+        let click = |button, button_state| {
+            handle_tray_event(app.handle(), TrayIconEvent::Click {
+                id: TRAY_ID.into(), position: Default::default(), rect: Default::default(),
+                button, button_state,
+            });
+        };
+
+        click(MouseButton::Left, MouseButtonState::Down);
+        assert!(!shown());
+        click(MouseButton::Left, MouseButtonState::Up);
+        assert!(shown());
+        handle_tray_event(app.handle(), TrayIconEvent::DoubleClick {
+            id: TRAY_ID.into(), position: Default::default(), rect: Default::default(),
+            button: MouseButton::Left,
+        });
+        assert!(shown());
+        state.unread.store(3, Ordering::Release);
+        click(MouseButton::Left, MouseButtonState::Up);
+        assert!(!shown());
+        click(MouseButton::Right, MouseButtonState::Up);
+        assert!(!shown());
     }
 
     #[test]

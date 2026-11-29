@@ -38,6 +38,12 @@ pub struct Alert {
     pub account: String,
     pub zone: String,
     pub zone_label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub zone_host: String,
+    /// The sender, conversation or originating Zone's image reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(mobile, serde(skip_serializing))]
+    pub avatar: Option<String>,
     pub title: String,
     pub body: String,
     pub level: AlertLevel,
@@ -103,6 +109,8 @@ pub struct NotifyPrompt {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct NotifySource {
+    #[serde(default)]
+    pub agent_did: Option<String>,
     #[serde(default)]
     pub link: Option<String>,
 }
@@ -400,6 +408,18 @@ mod tests {
                              "msg": { "content": { "content": "hello\n  there" } } }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn older_alerts_still_open_without_a_picture_or_host() {
+        let alert: Alert = serde_json::from_value(json!({
+            "tag": "z|message:s", "account": "me", "zone": "z", "zoneLabel": "Work",
+            "title": "Alice", "body": "Hi", "level": "sound", "atMs": 123,
+            "target": { "kind": "message", "session_id": "s", "entity_id": "alice" }
+        })).unwrap();
+        assert!(alert.avatar.is_none());
+        assert!(alert.zone_host.is_empty());
+        assert!(matches!(alert.target, AlertTarget::Message { session_id, .. } if session_id == "s"));
     }
 
     #[test]

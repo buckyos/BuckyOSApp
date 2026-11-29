@@ -95,6 +95,22 @@ impl NotifyManager {
         self.lock().recent.iter().rev().cloned().collect()
     }
 
+    #[cfg(desktop)]
+    pub fn has_recent(&self) -> bool {
+        !self.lock().recent.is_empty()
+    }
+
+    fn record_recent(&self, alerts: &[Alert]) {
+        let mut inner = self.lock();
+        for alert in alerts {
+            inner.recent.retain(|recent| recent.tag != alert.tag);
+            inner.recent.push_back(alert.clone());
+            if inner.recent.len() > RECENT_ALERTS {
+                inner.recent.pop_front();
+            }
+        }
+    }
+
     pub fn labels(&self) -> Labels {
         self.lock().labels.clone()
     }
@@ -282,16 +298,7 @@ impl<R: Runtime> Host for ClientHost<R> {
 
     fn alerts(&self, zone: &ZoneHandle, alerts: Vec<Alert>) {
         let manager = self.app.state::<NotifyManager>();
-        {
-            let mut inner = manager.lock();
-            for alert in &alerts {
-                inner.recent.retain(|recent| recent.tag != alert.tag);
-                inner.recent.push_back(alert.clone());
-                while inner.recent.len() > RECENT_ALERTS {
-                    inner.recent.pop_front();
-                }
-            }
-        }
+        manager.record_recent(&alerts);
         // Android's own service shows them, whether or not the client runs.
         #[cfg(not(target_os = "android"))]
         for alert in shown_alerts(zone, alerts, &manager.labels()) {
@@ -314,7 +321,7 @@ pub fn shown_alerts(zone: &ZoneHandle, alerts: Vec<Alert>, labels: &Labels) -> V
     vec![make_alert(zone, "many", zone_label(zone), body, level, AlertTarget::Activity)]
 }
 
-/// An alert was clicked (a system notification, the tray menu, the tray popover).
+/// An alert was clicked (a system notification or the tray popover).
 pub fn activate<R: Runtime>(app: &AppHandle<R>, alert: &Alert) {
     // It may have been there since before the identity was switched.
     if crate::did::active_account(app).as_deref() != Some(alert.account.as_str()) {
@@ -331,6 +338,14 @@ pub fn notify_status(manager: State<'_, NotifyManager>) -> Vec<ZoneStatus> {
 #[tauri::command]
 pub fn notify_recent(manager: State<'_, NotifyManager>) -> Vec<Alert> {
     manager.recent()
+}
+
+/// Dismisses this device's tray history across all Zones.
+#[cfg(desktop)]
+#[tauri::command(async)]
+pub fn notify_clear_recent<R: Runtime>(app: AppHandle<R>, manager: State<'_, NotifyManager>) {
+    manager.lock().recent.clear();
+    crate::tray::notifications_changed(&app);
 }
 
 // Not on the main thread: the tray's menu is changed through it.
@@ -385,4 +400,34 @@ pub fn notify_activate(app: AppHandle, alert: Alert) {
 #[tauri::command]
 pub fn notify_show(app: AppHandle, alert: Alert) {
     alerts::show(&app, &alert);
+}
+
+#[cfg(all(desktop, test))]
+mod tests {
+    use super::*;
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    #[test]
+    fn clearing_all_zones_still_allows_future_alerts() {
+        let app = mock_builder()
+            .manage(NotifyManager { inner: Mutex::default(), stream: reqwest::Client::new() })
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let manager = app.state::<NotifyManager>();
+        let alert = |zone: &str, at_ms: u64| Alert {
+            tag: format!("{zone}|message:s"), account: "me".into(), zone: zone.into(), zone_label: zone.into(),
+            zone_host: format!("{zone}.example"), avatar: None, title: "Alice".into(), body: format!("Message {at_ms}"),
+            level: AlertLevel::Sound, target: AlertTarget::Message { session_id: "s".into(), entity_id: None }, at_ms,
+        };
+        manager.record_recent(&[alert("home", 1), alert("work", 2)]);
+        assert!(manager.has_recent());
+        assert_eq!(manager.recent().len(), 2);
+
+        notify_clear_recent(app.handle().clone(), app.state());
+        assert!(!manager.has_recent());
+        assert!(manager.recent().is_empty());
+
+        manager.record_recent(&[alert("work", 3)]);
+        assert_eq!(manager.recent(), [alert("work", 3)]);
+    }
 }

@@ -71,6 +71,7 @@ const COMMANDS: &[&str] = &[
     "deeplink_ready",
     "notify_status",
     "notify_recent",
+    "notify_clear_recent",
     "notify_set_labels",
     "notify_settings",
     "notify_set_enabled",
