@@ -21,17 +21,33 @@ export function useOverlay(active: boolean, onBack: () => void): void {
     useBack(active, onBack);
 }
 
-/** An element over a content view that keeps its touches while the rest goes through. */
+/** An element over a content view that keeps its touches while the rest goes through. The element is the
+ * ref's after each render: a component that stays may draw another one (another tag, or reused by React
+ * for another part), and the one gone must not keep the place. */
 export function useBlock(ref: React.RefObject<Element | null>, active = true): void {
+    const blocked = React.useRef<{ element: Element; release: () => void } | null>(null);
     React.useEffect(() => {
-        const element = ref.current;
-        if (!element || !active || !isMobileShell()) return;
+        const element = active && isMobileShell() ? ref.current : null;
+        if (blocked.current?.element === element) return;
+        blocked.current?.release();
+        blocked.current = null;
+        if (!element) return;
         const release = overlays.block(element);
         const observer = new ResizeObserver(() => overlays.update());
         observer.observe(element);
-        return () => {
-            observer.disconnect();
-            release();
+        blocked.current = {
+            element,
+            release: () => {
+                observer.disconnect();
+                release();
+            },
         };
-    }, [ref, active]);
+    });
+    React.useEffect(
+        () => () => {
+            blocked.current?.release();
+            blocked.current = null;
+        },
+        []
+    );
 }

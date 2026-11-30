@@ -80,7 +80,7 @@ export const RuntimeHost: React.FC = () => {
             showTabView: (tab, zoneDid) => {
                 const zone = zonesNow.current.zones.find((candidate) => candidate.did === zoneDid);
                 if (tab === "homestation" && zone) showFeed(zone, "homestation");
-                navigate(tab === "homestation" ? PHONE_PATHS.feed : PHONE_PATHS.messagehub);
+                navigate(tab === "homestation" ? PHONE_PATHS.feed : tab === "desktop" ? PHONE_PATHS.home : PHONE_PATHS.messagehub);
             },
             confirmZone: (zoneDid) => {
                 const zone = zonesNow.current.zones.find((candidate) => candidate.did === zoneDid);
@@ -237,7 +237,8 @@ function useBackButton() {
             return;
         }
         // The view a tab shows right now.
-        const tab: PhoneTab | null = pathname === PHONE_PATHS.messagehub ? "messagehub" : pathname === PHONE_PATHS.feed ? "homestation" : null;
+        const tab: PhoneTab | null =
+            pathname === PHONE_PATHS.messagehub ? "messagehub" : pathname === PHONE_PATHS.feed ? "homestation" : pathname === PHONE_PATHS.home ? "desktop" : null;
         const id = tab && current ? tabViewId(current.did, tab) : null;
         const shown = id && views.find((view) => view.id === id && view.focused);
         if (shown && tabOfView(shown.id) && (await backInView(shown.id))) return;

@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "9E125EE528CB32955ED51B90"
-               BuildableName = "buckyosapp.app"
+               BuildableName = "BuckyOS.app"
                BlueprintName = "buckyosapp_iOS"
                ReferencedContainer = "container:buckyosapp.xcodeproj">
             </BuildableReference>
@@ -31,7 +31,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "9E125EE528CB32955ED51B90"
-            BuildableName = "buckyosapp.app"
+            BuildableName = "BuckyOS.app"
             BlueprintName = "buckyosapp_iOS"
             ReferencedContainer = "container:buckyosapp.xcodeproj">
          </BuildableReference>
@@ -66,7 +66,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "9E125EE528CB32955ED51B90"
-            BuildableName = "buckyosapp.app"
+            BuildableName = "BuckyOS.app"
             BlueprintName = "buckyosapp_iOS"
             ReferencedContainer = "container:buckyosapp.xcodeproj">
          </BuildableReference>
@@ -95,7 +95,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "9E125EE528CB32955ED51B90"
-            BuildableName = "buckyosapp.app"
+            BuildableName = "BuckyOS.app"
             BlueprintName = "buckyosapp_iOS"
             ReferencedContainer = "container:buckyosapp.xcodeproj">
          </BuildableReference>

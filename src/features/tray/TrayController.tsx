@@ -36,14 +36,6 @@ const ACTION_RUNNERS: Record<TrayActionId, () => Promise<TrayStateSnapshot>> = {
 function buildLabels(t: T): TrayLabels {
     return {
         tooltip: t("tray.tooltip"),
-        title_running: t("tray.title.running"),
-        title_stopped: t("tray.title.stopped"),
-        title_error: t("tray.title.error"),
-        title_not_activated: t("tray.title.not_activated"),
-        title_needs_setup: t("tray.title.needs_setup"),
-        title_starting: t("tray.title.starting"),
-        title_stopping: t("tray.title.stopping"),
-        title_refreshing: t("tray.title.refreshing"),
         status_running: t("tray.status.running"),
         status_stopped: t("tray.status.stopped"),
         status_error: t("tray.status.error"),

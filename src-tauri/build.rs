@@ -92,6 +92,7 @@ const COMMANDS: &[&str] = &[
     "tray_request_permissions",
     "tray_set_autostart",
     "tray_popover_hover",
+    "tray_popover_close",
     "tray_popover_open",
 ];
 

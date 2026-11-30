@@ -137,13 +137,17 @@ final class Client: NSObject {
       self.revealInput()
     }
     let covered = container.mainHost.web.holdsFirstResponder ? keyboard : 0
+    // Typing in a content view: the local pages hide what floats over its end (the phone's tabs).
+    let content = container.mainHost.web.holdsFirstResponder ? 0 : keyboard
     container.mainHost.web.evaluateJavaScript(
       """
       (() => {
         const root = document.documentElement;
         const value = "\(covered)px";
-        if (root.style.getPropertyValue("--keyboard-inset-bottom") === value) return;
+        const content = "\(content)px";
+        if (root.style.getPropertyValue("--keyboard-inset-bottom") === value && root.style.getPropertyValue("--content-keyboard-inset-bottom") === content) return;
         root.style.setProperty("--keyboard-inset-bottom", value);
+        root.style.setProperty("--content-keyboard-inset-bottom", content);
         window.dispatchEvent(new CustomEvent("window-insets-change"));
       })()
       """)

@@ -7,6 +7,9 @@ IOS = bool(UDID)
 if IOS: from ios import APP, Inspector
 else: from android import APP, Inspector
 LOCAL = "tauri://localhost" if IOS else "http://tauri.localhost"
+ZONE = os.environ.get("BUCKYOS_TEST_ZONE_HOST", "test.buckyos.io")
+# Home's view: the Zone's desktop at its root (no other path of the Zone).
+HOME = lambda url: url.split("#", 1)[0].split("?", 1)[0] == f"https://{ZONE}/"
 failed = []
 
 
@@ -30,7 +33,7 @@ class Client:
                 end = time.time() + wait
                 while True:
                     for key, url, _ in self.connect().pages():
-                        if match in url:
+                        if match(url) if callable(match) else match in url:
                             if key not in self.opened: self.opened[key] = self.inspector.page(lambda found, url=url: found == url)
                             return self.opened[key]
                     if time.time() > end: raise LookupError(f"no page {match}: {self.urls()}")
@@ -84,15 +87,32 @@ class Client:
         raise TimeoutError(f"{what}: {last}")
 
     def tap(self, name):
-        """The icon of an app on Home."""
+        """An app as a user reaches it from Home (the Zone's desktop): its icon, else Home's search."""
+        # The app in front first goes down (−): only the page in front may open another app.
+        self.main("(document.querySelector('[data-testid=container-header] [data-testid=header-minimize]')?.click(), true)")
         self.main("(location.hash = '#/main/home', true)")
-        time.sleep(0.5)
-        self.main("(() => { const tile = [...document.querySelectorAll('.app-tile')].find((tile) => tile.textContent.includes(%s)); "
-                  "if (!tile) throw new Error('no such tile'); tile.click(); return true })()" % json.dumps(name))
+        self.wait(lambda: self.js(HOME, "document.querySelector('[data-testid=desktop-pages]') !== null"), 30, "Home's desktop")
+        self.wait(lambda: any(v["app"] == "desktop" and v["focused"] for v in self.views().values()), 10, "Home in front")
+        icon ="[...document.querySelectorAll('[data-testid^=desktop-app-]')].find((tile) => tile.textContent.includes(%s))" % json.dumps(name)
+        if self.js(HOME, f"(() => {{ const tile = {icon}; if (tile) tile.click(); return Boolean(tile) }})()", gesture=True): return
+        self.main("(document.querySelector('[data-testid=tab-header-desktop] [data-testid=header-search-button]').click(), true)")
+        time.sleep(0.3)
+        self.main("(() => { const input = document.querySelector('[data-testid=header-search] input'); "
+                  "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, %s); "
+                  "input.dispatchEvent(new Event('input', { bubbles: true })); return true })()" % json.dumps(name))
+        found = "[...document.querySelectorAll('[data-testid^=desktop-search-app-]')].find((tile) => tile.textContent.includes(%s))" % json.dumps(name)
+        self.wait(lambda: self.js(HOME, f"Boolean({found})"), 10, f"{name} in Home's search")
+        self.js(HOME, f"({found}.click(), true)", gesture=True)
+        self.main("([...document.querySelectorAll('[data-testid=header-search] button')].find((b) => !b.closest('label'))?.click(), true)")
 
     def open(self, name, app):
+        shown = lambda: next((v for v in self.views().values() if v["app"].startswith(app) and v["status"] == "ready" and v["focused"]), None)
         self.tap(name)
-        view = self.wait(lambda: next((v for v in self.views().values() if v["app"].startswith(app) and v["status"] == "ready" and v["focused"]), None), 30, name)
+        try: view = self.wait(shown, 8, name)
+        except TimeoutError:
+            # Home's page asked before the client took it for the one in front (just after −): once more.
+            self.tap(name)
+            view = self.wait(shown, 30, name)
         time.sleep(1)
         return view
 

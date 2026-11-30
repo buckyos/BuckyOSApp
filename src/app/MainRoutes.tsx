@@ -4,6 +4,7 @@ import { useDidContext } from "../features/did/DidContext";
 import { useZones } from "../features/zone/ZoneContext";
 import Home from "../pages/main/Home";
 import { isMobileShell } from "../utils/platform";
+import { useI18n } from "../i18n";
 import StartupScreen from "./StartupScreen";
 import { TabBar } from "./TabBar";
 import "./shell.css";
@@ -32,6 +33,7 @@ const MainRoutes: React.FC = () => {
     const { current } = useZones();
     const phone = isMobileShell();
     const location = useLocation();
+    const { t } = useI18n();
     const path = location.pathname.replace(/\/+$/, "") || "/";
 
     React.useEffect(() => {
@@ -48,7 +50,11 @@ const MainRoutes: React.FC = () => {
     if (loading && dids.length === 0) return <StartupScreen />;
 
     return (
-        <div className="shell" style={current?.accent ? ({ "--zone-accent": current.accent } as React.CSSProperties) : undefined}>
+        <div
+            className="shell"
+            data-phone-nav={(phone && PHONE_TABS.has(path)) || undefined}
+            style={current?.accent ? ({ "--zone-accent": current.accent } as React.CSSProperties) : undefined}
+        >
             <div className="shell-content">
                 <React.Suspense fallback={null}>
                     <Routes>
@@ -57,7 +63,7 @@ const MainRoutes: React.FC = () => {
                         <Route path="/home/ood-scan" element={<ScanDevice />} />
                         {phone ? (
                             <>
-                                <Route path="/messagehub" element={<PhoneTabPage tab="messagehub" />} />
+                                <Route path="/messagehub" element={<PhoneTabPage tab="messagehub" title={t("phone.messages")} />} />
                                 <Route path="/feed" element={<FeedPage />} />
                             </>
                         ) : (

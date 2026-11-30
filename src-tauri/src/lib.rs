@@ -266,6 +266,7 @@ pub fn run() {
         tray::tray_request_permissions,
         tray::tray_set_autostart,
         tray::tray_popover_hover,
+        tray::tray_popover_close,
         tray::tray_popover_open,
     ]);
     #[cfg(desktop)]

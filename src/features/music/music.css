@@ -262,13 +262,4 @@
 }
 
 /* The phone's way to the first folder, beside the search. */
-.phone-search {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
 
-.phone-search > .ui-search {
-    flex: 1;
-    min-width: 0;
-}

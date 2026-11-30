@@ -3,9 +3,13 @@
 // `frame.message` event.
 import {
     AppFrameHost,
+    HEADER_V2_CAPABILITY,
     type AppFrameMessage,
     type AppOpenReply,
     type FrameInit,
+    type FrameInsets,
+    type FrameScroll,
+    type HeaderEvent,
     type HeaderState,
 } from "buckyos/app-frame";
 import type { ContentHints, ContentOpenTarget, OpenRequest } from "buckyos/content";
@@ -41,6 +45,8 @@ export interface FrameHostsOptions {
     onTitle: (view: HostedView, title: string, dirty: boolean) => void;
     onRequestClose: (view: HostedView) => void;
     onHeader?: (view: HostedView, header: HeaderState) => void;
+    /** Where the page's main scroller is (`frame.scroll`): the bars that hide while it scrolls on follow it. */
+    onScroll?: (view: HostedView, scroll: FrameScroll) => void;
 }
 
 interface Hosted {
@@ -56,12 +62,14 @@ const CLOSE_ANSWER_MS = 5000;
 export class FrameHosts {
     private hosts = new Map<string, Hosted>();
     private launches = new Map<string, OpenRequest>();
+    private insets = new Map<string, FrameInsets>();
 
     constructor(private options: FrameHostsOptions) {}
 
     private init(view: HostedView): Omit<FrameInit, "nonce"> {
         const look = this.options.look();
         const launch = this.launches.get(view.id);
+        const insets = this.insets.get(view.id);
         return {
             windowId: view.id,
             formFactor: this.options.formFactor,
@@ -74,9 +82,10 @@ export class FrameHosts {
                 "app.open",
                 "beforeClose",
                 "back",
-                ...(this.options.formFactor === "mobile" ? ["header"] : []),
+                ...(this.options.formFactor === "mobile" ? ["header", HEADER_V2_CAPABILITY] : []),
             ],
             ...(launch ? { launch } : {}),
+            ...(insets ? { insets } : {}),
         };
     }
 
@@ -103,6 +112,7 @@ export class FrameHosts {
             onTitle: (title, dirty) => this.options.onTitle(view, title, dirty),
             onRequestClose: () => this.options.onRequestClose(view),
             onHeader: (header) => this.options.onHeader?.(view, header),
+            onScroll: (scroll) => this.options.onScroll?.(view, scroll),
         });
         this.hosts.set(view.id, { view, host, deliver: (message) => deliver(message), focused: false });
     }
@@ -111,6 +121,28 @@ export class FrameHosts {
         this.hosts.get(viewId)?.host.dispose();
         this.hosts.delete(viewId);
         this.launches.delete(viewId);
+        this.insets.delete(viewId);
+    }
+
+    /** How much of the view's page the client's header and bars cover (`frame.insets`); only a change is sent. */
+    setInsets(viewId: string, insets: FrameInsets): void {
+        const known = this.insets.get(viewId);
+        if (known?.top === insets.top && known.bottom === insets.bottom) return;
+        this.insets.set(viewId, insets);
+        this.hosts.get(viewId)?.host.setInsets(insets);
+    }
+
+    /** Another document took the view over: the view starts again as one just opened, keeping its launch.
+     *  A page that never says hello is then not asked before closing; what was asked of the page before
+     *  gets no answer and counts as unanswered. */
+    reset(viewId: string): void {
+        const hosted = this.hosts.get(viewId);
+        if (!hosted) return;
+        hosted.host.dispose();
+        this.hosts.delete(viewId);
+        this.open(hosted.view);
+        if (hosted.focused) this.setFocused(viewId, true);
+        if (Object.keys(hosted.host.header).length) this.options.onHeader?.(hosted.view, {});
     }
 
     receive(viewId: string, message: unknown): void {
@@ -184,7 +216,7 @@ export class FrameHosts {
         return this.hosts.get(viewId)?.host.header ?? {};
     }
 
-    headerEvent(viewId: string, event: { kind: "search" | "item" | "menu"; id?: string; value?: string }): void {
+    headerEvent(viewId: string, event: HeaderEvent): void {
         this.hosts.get(viewId)?.host.headerEvent(event);
     }
 }

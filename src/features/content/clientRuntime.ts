@@ -4,6 +4,7 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import type { HeaderState } from "buckyos/app-frame";
+import { nextScrollHide, scrollHideStart, type ScrollHideState } from "@buckyos-desktop/appframe/scrollHide.ts";
 import type { ActivityEntry } from "@buckyos-desktop/activity/model.ts";
 import { isMobileShell } from "../../utils/platform";
 import { appName, zoneLocale } from "../apps/catalog";
@@ -29,6 +30,8 @@ export interface RuntimeSnapshot {
     /** The phone's foreground view; null while the client's own pages are in front. */
     front: string | null;
     headers: Record<string, HeaderState>;
+    /** Phone: where each view's page has scrolled, for the bars that step aside while it scrolls on. */
+    scrolls: Record<string, ScrollHideState>;
     /** Phone: the Zone being left; its views end and none is opened again. */
     leaving: string | null;
     choice: ChoicePrompt | null;
@@ -39,7 +42,7 @@ export interface RuntimeSnapshot {
     download: { name: string | null; path: string | null; success: boolean; at: number } | null;
 }
 
-const EMPTY: RuntimeSnapshot = { views: [], front: null, headers: {}, leaving: null, choice: null, signIn: null, failure: null, download: null };
+const EMPTY: RuntimeSnapshot = { views: [], front: null, headers: {}, scrolls: {}, leaving: null, choice: null, signIn: null, failure: null, download: null };
 
 export interface RuntimeHooks {
     /** Shows one of the main window's tabs. */
@@ -96,6 +99,7 @@ export class ClientRuntime {
             onTitle: (view, title) => void api.setViewTitle(view.id, title).catch(() => undefined),
             onRequestClose: (view) => void this.closeView(view.id),
             onHeader: (view, header) => this.patch({ headers: { ...this.snapshot.headers, [view.id]: header } }),
+            onScroll: (view, scroll) => this.scrolled(view.id, scroll),
         });
         this.open = new OpenService({
             zones: () => this.zones,
@@ -195,10 +199,13 @@ export class ClientRuntime {
             this.closing.delete(view.id);
             const headers = { ...this.snapshot.headers };
             delete headers[view.id];
-            this.patch({ views: others, headers, front: this.snapshot.front === view.id ? null : this.snapshot.front });
+            const scrolls = { ...this.snapshot.scrolls };
+            delete scrolls[view.id];
+            this.patch({ views: others, headers, scrolls, front: this.snapshot.front === view.id ? null : this.snapshot.front });
             return;
         }
         const hosted: HostedView = { id: view.id, zone: view.zone, app: view.app, appInstance: view.appInstance };
+        if (kind === "document") this.frames.reset(view.id);
         this.frames.open(hosted);
         if (FOCUS.has(kind)) this.frames.setFocused(view.id, kind === "focused" || kind === "shown");
         let front = this.snapshot.front;
@@ -220,11 +227,23 @@ export class ClientRuntime {
     async openTab(zone: string, tab: PhoneTab, viewId: string): Promise<ViewInfo | null> {
         this.quiet.add(viewId);
         try {
-            return await this.run(this.open.open({ zone, app: tab }));
+            return await this.run(tab === "desktop" ? this.open.openHome(zone) : this.open.open({ zone, app: tab }));
         } finally {
             // The event of the new view may still be on its way.
             setTimeout(() => this.quiet.delete(viewId), 1000);
         }
+    }
+
+    /** A view's page scrolled; only what the bars show (hidden, scrolled at all) is told on. A reset passes nothing. */
+    scrolled(viewId: string, sample?: { top: number; end: boolean }) {
+        const current = this.snapshot.scrolls[viewId] ?? scrollHideStart();
+        const next = sample ? nextScrollHide(current, sample) : scrollHideStart(current.top);
+        const scrolls = { ...this.snapshot.scrolls, [viewId]: next };
+        if (next.hidden === current.hidden && next.top > 0 === current.top > 0 && viewId in this.snapshot.scrolls) {
+            this.snapshot = { ...this.snapshot, scrolls };
+            return;
+        }
+        this.patch({ scrolls });
     }
 
     setLeaving(zone: string | null) {

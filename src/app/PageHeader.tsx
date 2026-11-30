@@ -5,6 +5,9 @@ import { IconButton } from "../components/ui/Button";
 import { Dot } from "../components/ui/States";
 import { useZones } from "../features/zone/ZoneContext";
 import { zoneTitle } from "../features/zone/types";
+import { headerModel } from "@buckyos-desktop/appframe/header.ts";
+import { SystemHeader } from "../features/container/SystemHeader";
+import { isMobileShell } from "../utils/platform";
 import { useI18n } from "../i18n";
 
 interface PageHeaderProps {
@@ -19,6 +22,22 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, zone = false, bac
     const { t } = useI18n();
     const navigate = useNavigate();
     const { zones, current } = useZones();
+    const goBack = () => (typeof back === "string" ? navigate(back) : navigate(-1));
+    // On a phone the client's pages have the one title row of the apps: the avatar on a tab, Back below it.
+    if (isMobileShell()) {
+        const model = headerModel(
+            { title },
+            {
+                kind: "standard",
+                fallbackTitle: title,
+                mainWindow: true,
+                canGoBack: Boolean(back),
+                zone: zone && current && zones.length > 1 ? { name: zoneTitle(current) } : null,
+                minimize: false,
+            }
+        );
+        return <SystemHeader model={model} onBack={goBack} onEvent={() => undefined} onMenu={() => undefined} actions={actions} testId="page-header" />;
+    }
     return (
         <header className="shell-header" data-back={back ? true : undefined}>
             {back ? (

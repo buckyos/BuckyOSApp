@@ -8,6 +8,10 @@ export interface MenuItem {
     icon?: React.ReactNode;
     tone?: "danger";
     disabled?: boolean;
+    /** A line above it: the start of another group. */
+    separated?: boolean;
+    /** The choice in force (a mark after the label). */
+    checked?: boolean;
     onSelect: () => void;
 }
 
@@ -80,21 +84,25 @@ export const Menu: React.FC<MenuProps> = ({ at, items, label, onClose }) => {
     return createPortal(
         <div ref={ref} className="ui-menu" role="menu" aria-label={label} style={position ?? { left: at.x, top: at.y, visibility: "hidden" }}>
             {items.map((item) => (
-                <button
-                    key={item.id}
-                    type="button"
-                    role="menuitem"
-                    className="ui-menu-item"
-                    data-tone={item.tone}
-                    disabled={item.disabled}
-                    onClick={() => {
-                        onClose();
-                        item.onSelect();
-                    }}
-                >
-                    {item.icon}
-                    {item.label}
-                </button>
+                <React.Fragment key={item.id}>
+                    {item.separated ? <div className="ui-menu-separator" role="separator" /> : null}
+                    <button
+                        type="button"
+                        role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                        aria-checked={item.checked}
+                        className="ui-menu-item"
+                        data-tone={item.tone}
+                        disabled={item.disabled}
+                        onClick={() => {
+                            onClose();
+                            item.onSelect();
+                        }}
+                    >
+                        {item.icon}
+                        <span className="ui-menu-label">{item.label}</span>
+                        {item.checked ? <span className="ui-menu-check" aria-hidden="true">✓</span> : null}
+                    </button>
+                </React.Fragment>
             ))}
         </div>,
         document.body

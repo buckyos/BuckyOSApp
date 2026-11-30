@@ -34,7 +34,7 @@
 		9301CC2E82190683A3DC9F41 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		AA02550476A5A9ECC760632B /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		AC13EB8E8CB2F5394A18FA5B /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
-		DE34A3BF08D382F9ACFD3679 /* buckyosapp_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; name = buckyosapp_iOS.app; path = BuckyOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DE34A3BF08D382F9ACFD3679 /* BuckyOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BuckyOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E3E342194B671CF4B65C5DF5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		E49EDAA38547B91851FC4322 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		EF85978FAFE77EBE9156B3B6 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
@@ -130,7 +130,7 @@
 		E46DA02F9B0984B392E8734E /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				DE34A3BF08D382F9ACFD3679 /* buckyosapp_iOS.app */,
+				DE34A3BF08D382F9ACFD3679 /* BuckyOS.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -170,7 +170,7 @@
 			packageProductDependencies = (
 			);
 			productName = buckyosapp_iOS;
-			productReference = DE34A3BF08D382F9ACFD3679 /* buckyosapp_iOS.app */;
+			productReference = DE34A3BF08D382F9ACFD3679 /* BuckyOS.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -257,6 +257,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = buckyosapp_iOS/buckyosapp_iOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "YF6C7ULMBN";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -298,6 +299,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = buckyosapp_iOS/buckyosapp_iOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "YF6C7ULMBN";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (

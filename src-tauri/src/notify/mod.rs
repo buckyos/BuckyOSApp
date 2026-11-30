@@ -243,10 +243,27 @@ pub fn wake_all<R: Runtime>(app: &AppHandle<R>) {
 fn publish<R: Runtime>(app: &AppHandle<R>) {
     let manager = app.state::<NotifyManager>();
     let _ = app.emit(STATUS_EVENT, manager.statuses());
+    #[cfg(target_os = "macos")]
+    dock_badge(app, manager.totals().0);
     #[cfg(desktop)]
     crate::tray::notifications_changed(app);
     #[cfg(target_os = "android")]
     crate::content::mobile::notifications_changed(app);
+}
+
+/// The unread count on the Dock icon, where macOS chat apps show it.
+#[cfg(target_os = "macos")]
+fn dock_badge<R: Runtime>(app: &AppHandle<R>, unread: u64) {
+    let label = match unread {
+        0 => None,
+        1..=99 => Some(unread.to_string()),
+        _ => Some("99+".to_string()),
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(error) = window.set_badge_label(label) {
+            log::warn!("[notify] setting the Dock badge failed: {error}");
+        }
+    }
 }
 
 fn update<R: Runtime>(app: &AppHandle<R>, handle: &ZoneHandle, change: impl FnOnce(&mut Connection)) {

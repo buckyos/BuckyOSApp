@@ -4,6 +4,7 @@ import { DidProvider } from "../features/did/DidContext";
 import { ActivationProvider } from "../features/devices/ActivationContext";
 import { ZoneProvider } from "../features/zone/ZoneContext";
 import { AppContainer } from "../features/container/AppContainer";
+import { SystemDrawer } from "../features/container/SystemDrawer";
 import { useRuntime } from "../features/content/useRuntime";
 import { isMobileShell } from "../utils/platform";
 import { RuntimeHost } from "./RuntimeHost";
@@ -75,6 +76,7 @@ export default function AppRoutes() {
                             </InitialGate>
                         </OwnPages>
                         {isMobileShell() ? <AppContainer /> : null}
+                        {isMobileShell() ? <SystemDrawer /> : null}
                         <RuntimeHost />
                     </ActivationProvider>
                 </ZoneProvider>

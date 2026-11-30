@@ -1,6 +1,6 @@
 // Opening apps, pages and content. Whatever asks — an icon, a notification, another app, a link —
 // becomes one OpenAppRequest; the WebSDK's rules decide whether a window is made or found.
-import { resolveOpenApp, type OpenAppRequest, type OpenAppWindow } from "buckyos/open-app";
+import { readAppWindowDeclaration, resolveOpenApp, type OpenAppRequest, type OpenAppWindow } from "buckyos/open-app";
 import {
     contentDescriptor,
     contentRefString,
@@ -22,6 +22,8 @@ import { readLink } from "./openUrl";
 import { OpenError, type OpenViewRequest, type ViewInfo } from "./types";
 
 const CATALOG_FRESH_MS = 60_000;
+/** The window identity of a Zone's desktop shown as the phone's Home tab. */
+export const HOME_APP = "desktop";
 
 export interface HandlerChoice {
     zone: string;
@@ -152,6 +154,24 @@ export class OpenService {
         });
         this.options.opened?.(view, zone, entry);
         return view;
+    }
+
+    /** The Zone's desktop (`/`): the phone's Home tab. It is not one of the Zone's apps. */
+    openHome(zoneDid: string): Promise<ViewInfo> {
+        const zone = this.zone(zoneDid);
+        const entry: AppEntry = {
+            id: HOME_APP,
+            instance: HOME_APP,
+            names: {},
+            name: zoneTitle(zone),
+            icon: null,
+            home: "/",
+            host: zone.host,
+            kind: "system",
+            window: readAppWindowDeclaration({ instance: "single" }),
+            launcher: false,
+        };
+        return this.openEntry(zone, entry, { zone: zone.did, app: HOME_APP });
     }
 
     async openLink(link: string): Promise<ViewInfo> {

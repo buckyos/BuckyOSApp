@@ -51,7 +51,7 @@
 
 | name | 说明 |
 | --- | --- |
-| `frame.post` | 把一条 app-frame 消息交给宿主（客户端）。应用用 websdk 的 `AppFrameClient`，不直接调 |
+| `frame.post` | 把一条 app-frame 消息交给宿主（客户端）。应用用 websdk 的 `AppFrameClient`，不直接调。宿主只认窗口里当前的文档：换了文档（跳到别的页面或别的源）就从头来过，新文档没发过 `frame.hello` 就不算接入，关窗口时不再问它；从往返缓存恢复的页面由桥替它把原来的 `frame.hello` 再发一次 |
 | `audio.background.acquire` / `update` / `release` | 申请、更新、释放后台播放保活，载荷 `{title, artist?, artwork?, playing}`。桌面窗口最小化后本来就继续播放，这三个调用直接成功。Android 起媒体播放类型的前台服务并显示系统媒体控件（声音仍由页面的 `<audio>` 发出），必须在客户端处于前台时第一次申请；控件、耳机按键、拔耳机变成 `audio.background.command`。iOS 显示锁屏和控制中心的媒体控件，声音在后台和锁屏后继续；拔耳机由系统暂停页面的播放。没有 `acquire` 就 `update` 是 `invalid_state` |
 | `audio.record.start / pause / resume / stop / status / list / get / delete` | 录音，能力清单里有 `audio.record` 时可用（现在是 Android 和 iOS）。被来电等打断时状态是 `interrupted`，结束后自动继续。同一时刻整个客户端只有一个录音（`busy`）；第一次用先由客户端的原生对话框问用户，再由系统授权（`denied`）。文件是 ADTS 封装的 AAC（`audio/aac`），按账号、Zone、应用实例隔离，视图关闭时自动结束并保留；进程中途被杀的录音保留已写入的部分，没有 `durationMs` |
 

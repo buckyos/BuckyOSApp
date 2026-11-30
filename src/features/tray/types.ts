@@ -17,14 +17,6 @@ export type DeploymentMode = "dev" | "installed" | "unknown";
 
 export interface TrayLabels {
     tooltip: string;
-    title_running: string;
-    title_stopped: string;
-    title_error: string;
-    title_not_activated: string;
-    title_needs_setup: string;
-    title_starting: string;
-    title_stopping: string;
-    title_refreshing: string;
     status_running: string;
     status_stopped: string;
     status_error: string;

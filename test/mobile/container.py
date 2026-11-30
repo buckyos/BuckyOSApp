@@ -4,7 +4,7 @@ BUCKYOS_SIM=<udid> python3 test/mobile/container.py [section …]
 BUCKYOS_ADB=<serial> python3 test/mobile/container.py [section …]
 """
 import http.server, json, os, socket, sys, tempfile, threading, time
-from client import IOS, LOCAL, Client, check, failed
+from client import HOME, IOS, LOCAL, Client, check, failed
 
 c = Client()
 ZONE = os.environ.get("BUCKYOS_TEST_ZONE_HOST", "test.buckyos.io")
@@ -13,6 +13,26 @@ FILES, EDITOR, WORKSPACE = "app/files", f"text-editor.{ZONE}", f"{ZONE}/workspac
 
 def files():
     return c.open("文件", "files")["id"]
+
+
+def section_frame():
+    """The one title row and the floating tabs (buckyos proposals/mobile-app-frame T8)."""
+    c.main("(location.hash = '#/main/home', true)")
+    c.wait(lambda: c.js(HOME, "document.querySelector('[data-testid=desktop-pages]') !== null"), 30, "Home's desktop")
+    check("Home is the Zone's desktop, under the client's row", c.main("document.querySelector('[data-testid=tab-header-desktop]') !== null")
+          and c.js(HOME, "document.querySelector('[data-testid=mobile-home-header]') === null"))
+    check("the desktop is told what covers it", c.js(HOME, "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--buckyos-inset-top')) > 50"))
+    check("the tabs float", c.main("getComputedStyle(document.querySelector('[data-testid=phone-nav]')).position") == "fixed")
+    c.main("(document.querySelector('[data-testid=tab-header-desktop] [data-testid=header-avatar]').click(), true)")
+    time.sleep(0.4)
+    check("the avatar opens the system drawer", c.main("document.querySelector('[data-testid=system-drawer]').hasAttribute('data-open')"))
+    c.main("(document.querySelector('.sys-drawer-scrim').click(), true)")
+    files()
+    top = c.js(FILES, "getComputedStyle(document.documentElement).getPropertyValue('--buckyos-inset-top')")
+    check("a standard app starts below the row", top.strip() == "0px", top)
+    check("an app's view runs to the bottom of the screen", c.main("document.querySelector('.container-foot') === null"))
+    c.open("AI 工作区", "aiworkspace")
+    check("an immersive app runs to the top of the screen", c.js(WORKSPACE, "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--buckyos-inset-top')) > 50"))
 
 
 def section_switching():

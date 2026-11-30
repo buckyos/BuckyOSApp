@@ -15,6 +15,7 @@
     "core:webview:default",
     "log:default",
     "allow-tray-popover-hover",
+    "allow-tray-popover-close",
     "allow-tray-popover-open",
     "allow-notify-recent",
     "allow-notify-clear-recent",

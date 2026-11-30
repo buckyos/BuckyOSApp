@@ -88,6 +88,15 @@ const TrayPopover: React.FC = () => {
         };
     }, []);
 
+    // Where the popover takes the focus (macOS), Esc closes it, as it would a menu.
+    React.useEffect(() => {
+        const escape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") void invoke("tray_popover_close").catch(() => undefined);
+        };
+        window.addEventListener("keydown", escape);
+        return () => window.removeEventListener("keydown", escape);
+    }, []);
+
     const clear = async () => {
         setClearing(true);
         setErrorKey("");

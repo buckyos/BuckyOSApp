@@ -61,6 +61,12 @@ const POPOVER_MAX_HEIGHT: f64 = 440.0;
 /// The pointer may cross the gap between the icon and the popover.
 const POPOVER_LEAVE: Duration = Duration::from_millis(450);
 const FLASH: Duration = Duration::from_millis(600);
+/// macOS menu bar items act on a click, as chat apps' do: the icon opens what arrived, and the
+/// popover stays until a click elsewhere. Hovering shows nothing there. Elsewhere the popover
+/// follows the pointer.
+const CLICK_POPOVER: bool = cfg!(target_os = "macos");
+/// A click on the icon that took the popover's focus closes it; it must not open it again.
+const REOPEN_GRACE: Duration = Duration::from_millis(300);
 
 const ICON_BYTES: &[u8] = include_bytes!("../icons/32x32.png");
 
@@ -116,16 +122,6 @@ pub enum DeploymentMode {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TrayLabels {
     pub tooltip: String,
-    /// Short status hint shown next to the icon on macOS only. Often
-    /// empty for normal states; non-empty for error / transitioning.
-    pub title_running: String,
-    pub title_stopped: String,
-    pub title_error: String,
-    pub title_not_activated: String,
-    pub title_needs_setup: String,
-    pub title_starting: String,
-    pub title_stopping: String,
-    pub title_refreshing: String,
     /// Status text shown at the top of the local services submenu.
     /// Composed as `<status_text>（<deployment_text>）` when the
     /// deployment text is non-empty.
@@ -194,6 +190,20 @@ struct PopoverState {
     main_focused: bool,
     /// The icon was clicked; nothing pops up until the pointer left it.
     clicked: bool,
+    /// macOS: opened by a click, kept until dismissed.
+    pinned: bool,
+    /// macOS: when it last closed because something else was clicked.
+    dismissed_at: Option<std::time::Instant>,
+}
+
+impl PopoverState {
+    fn wanted(&self) -> bool {
+        if CLICK_POPOVER {
+            self.pinned
+        } else {
+            self.inside && !self.clicked
+        }
+    }
 }
 
 struct TrayInner {
@@ -355,7 +365,7 @@ fn install_tray(app: &AppHandle, state: &TrayState) -> CommandResult<()> {
         .build()
         .map_err(|e| CommandErrors::internal(format!("tray menu: {e}")))?;
 
-    let icon = tray_icon(false, true)?;
+    let icon = tray_icon(status, false, true)?;
 
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
@@ -363,7 +373,6 @@ fn install_tray(app: &AppHandle, state: &TrayState) -> CommandResult<()> {
         // image — the BuckyOS logo is colored, not monochrome.
         .icon_as_template(false)
         .tooltip(or_default(&labels.tooltip, "BuckyOS"))
-        .title(title_text(&labels, status))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(handle_menu_event)
@@ -458,8 +467,14 @@ fn refresh_menu(state: &TrayState) {
     let _ = items.autostart.set_checked(autostart.unwrap_or(false));
 
     if let Some(tray) = guard.tray.as_ref() {
-        let _ = tray.set_tooltip(tooltip(labels, state.unread.load(Ordering::Acquire), guard.has_recent));
-        let _ = tray.set_title(Some(title_text(labels, status)));
+        let unread = state.unread.load(Ordering::Acquire);
+        let _ = tray.set_tooltip(tooltip(labels, unread, guard.has_recent));
+        // While it flashes, the flash draws the icon.
+        if !state.flashing.load(Ordering::Acquire) {
+            if let Ok(icon) = tray_icon(status, unread > 0, true) {
+                let _ = tray.set_icon(Some(icon));
+            }
+        }
     }
 }
 
@@ -485,9 +500,33 @@ fn badge_text(count: u64) -> String {
 
 // ---------- notifications ----------
 
-/// The icon, with a dot in the corner when something is unread. `visible = false` is the dark half
-/// of a flash.
-fn tray_icon(unread: bool, visible: bool) -> CommandResult<Image<'static>> {
+/// What the icon says of this device's services, in its lower right corner. It is drawn into the
+/// icon, as the unread dot is: text beside the icon shows on macOS only, Windows has no place for
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusMark {
+    None,
+    /// Something to do first: activate the device, or finish setting up the runtime.
+    Pending,
+    /// Should be running but is not.
+    Warning,
+}
+
+fn status_mark(status: ServiceStatus) -> StatusMark {
+    match status {
+        ServiceStatus::Error => StatusMark::Warning,
+        ServiceStatus::NotActivated | ServiceStatus::NeedsSetup => StatusMark::Pending,
+        ServiceStatus::Running
+        | ServiceStatus::Stopped
+        | ServiceStatus::Starting
+        | ServiceStatus::Stopping
+        | ServiceStatus::Refreshing => StatusMark::None,
+    }
+}
+
+/// The icon, with a dot in the upper right corner when something is unread and the status mark in
+/// the lower right one. `visible = false` is the dark half of a flash.
+fn tray_icon(status: ServiceStatus, unread: bool, visible: bool) -> CommandResult<Image<'static>> {
     let icon = Image::from_bytes(ICON_BYTES).map_err(|e| CommandErrors::internal(format!("tray icon decode: {e}")))?;
     let (width, height) = (icon.width(), icon.height());
     let mut pixels = icon.rgba().to_vec();
@@ -495,6 +534,9 @@ fn tray_icon(unread: bool, visible: bool) -> CommandResult<Image<'static>> {
         for pixel in pixels.chunks_exact_mut(4) {
             pixel[3] /= 5;
         }
+    }
+    if visible {
+        mark_status(&mut pixels, width as usize, height as usize, status_mark(status));
     }
     if unread && visible {
         mark_unread(&mut pixels, width as usize, height as usize);
@@ -505,20 +547,66 @@ fn tray_icon(unread: bool, visible: bool) -> CommandResult<Image<'static>> {
 fn mark_unread(pixels: &mut [u8], width: usize, height: usize) {
     const DOT: [u8; 3] = [0xe5, 0x48, 0x4d];
     let radius = width as f32 * 0.2;
-    let (center_x, center_y) = (width as f32 - radius - 0.5, radius + 0.5);
+    draw_dot(pixels, width, height, (width as f32 - radius - 0.5, radius + 0.5), radius, DOT);
+}
+
+fn mark_status(pixels: &mut [u8], width: usize, height: usize, mark: StatusMark) {
+    const AMBER: [u8; 3] = [0xf5, 0x9e, 0x0b];
+    const GRAY: [u8; 3] = [0x8e, 0x8e, 0x93];
+    let color = match mark {
+        StatusMark::None => return,
+        StatusMark::Pending => GRAY,
+        StatusMark::Warning => AMBER,
+    };
+    let radius = width as f32 * 0.24;
+    let center = (width as f32 - radius - 0.5, height as f32 - radius - 0.5);
+    draw_dot(pixels, width, height, center, radius, color);
+    if mark == StatusMark::Warning {
+        draw_exclamation(pixels, width, height, center, radius);
+    }
+}
+
+/// A filled circle with a clear ring around it, which keeps it apart from the icon.
+fn draw_dot(pixels: &mut [u8], width: usize, height: usize, center: (f32, f32), radius: f32, color: [u8; 3]) {
+    let ring = width as f32 * 0.06;
     for y in 0..height {
         for x in 0..width {
-            let distance = ((x as f32 - center_x).powi(2) + (y as f32 - center_y).powi(2)).sqrt();
+            let distance = ((x as f32 - center.0).powi(2) + (y as f32 - center.1).powi(2)).sqrt();
+            if distance > radius + ring {
+                continue;
+            }
             let pixel = &mut pixels[(y * width + x) * 4..][..4];
-            if distance <= radius {
-                pixel[..3].copy_from_slice(&DOT);
-                pixel[3] = 255;
-            } else if distance <= radius + width as f32 * 0.06 {
-                // a clear ring keeps the dot apart from the icon
-                pixel[3] = 0;
+            pixel[..3].copy_from_slice(&color);
+            pixel[3] = coverage(distance - radius);
+        }
+    }
+}
+
+/// A white "!" on a dot: a bar, and a point under it.
+fn draw_exclamation(pixels: &mut [u8], width: usize, height: usize, center: (f32, f32), radius: f32) {
+    let (bar_top, bar_bottom) = (center.1 - radius * 0.52, center.1 + radius * 0.08);
+    let bar_half_width = radius * 0.14;
+    let (point_y, point_radius) = (center.1 + radius * 0.46, radius * 0.16);
+    for y in 0..height {
+        for x in 0..width {
+            let (px, py) = (x as f32, y as f32);
+            let bar = (px - center.0).hypot(py - py.clamp(bar_top, bar_bottom)) - bar_half_width;
+            let point = (px - center.0).hypot(py - point_y) - point_radius;
+            let ink = coverage(bar.min(point)) as f32 / 255.0;
+            if ink == 0.0 {
+                continue;
+            }
+            let pixel = &mut pixels[(y * width + x) * 4..][..4];
+            for channel in &mut pixel[..3] {
+                *channel = (*channel as f32 + (255.0 - *channel as f32) * ink).round() as u8;
             }
         }
     }
+}
+
+/// How much of a pixel lies inside a shape, from its signed distance to the edge: smooth edges.
+fn coverage(signed_distance: f32) -> u8 {
+    ((0.5 - signed_distance).clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
 /// Unread counts or recent notifications changed.
@@ -533,7 +621,7 @@ pub fn notifications_changed<R: Runtime>(app: &AppHandle<R>) {
         guard.has_recent = manager.has_recent();
         if let Some(tray) = guard.tray.as_ref() {
             if !state.flashing.load(Ordering::Acquire) {
-                if let Ok(icon) = tray_icon(unread > 0, true) {
+                if let Ok(icon) = tray_icon(guard.status, unread > 0, true) {
                     let _ = tray.set_icon(Some(icon));
                 }
             }
@@ -557,7 +645,7 @@ fn flash<R: Runtime>(app: &AppHandle<R>) {
             let unread = state.unread.load(Ordering::Acquire) > 0;
             {
                 let guard = state.inner.lock().expect("tray state poisoned");
-                if let (Some(tray), Ok(icon)) = (guard.tray.as_ref(), tray_icon(unread, visible || !urgent)) {
+                if let (Some(tray), Ok(icon)) = (guard.tray.as_ref(), tray_icon(guard.status, unread, visible || !urgent)) {
                     let _ = tray.set_icon(Some(icon));
                 }
             }
@@ -572,6 +660,17 @@ fn flash<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn handle_tray_event<R: Runtime>(app: &AppHandle<R>, event: TrayIconEvent) {
+    if CLICK_POPOVER {
+        match event {
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => {
+                click_menu_bar_icon(app, rect)
+            }
+            // the menu opens instead
+            TrayIconEvent::Click { button: MouseButton::Right, .. } => close_popover(app),
+            _ => {}
+        }
+        return;
+    }
     let state = app.state::<TrayState>();
     match event {
         TrayIconEvent::Click { button, button_state, .. } => {
@@ -608,6 +707,50 @@ fn handle_tray_event<R: Runtime>(app: &AppHandle<R>, event: TrayIconEvent) {
         }
         _ => {}
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum MenuBarClick {
+    ClosePopover,
+    OpenPopover,
+    ToggleWindow,
+}
+
+/// What arrived since the app started, if anything did; otherwise the main window. A second click
+/// closes the popover, and so does the click that took its focus.
+fn menu_bar_click(popover: &mut PopoverState, shown: bool, now: std::time::Instant) -> MenuBarClick {
+    let dismissed = popover.dismissed_at.take().is_some_and(|at| now.duration_since(at) < REOPEN_GRACE);
+    if dismissed || shown {
+        MenuBarClick::ClosePopover
+    } else if popover.height.is_some() {
+        popover.pinned = true;
+        MenuBarClick::OpenPopover
+    } else {
+        MenuBarClick::ToggleWindow
+    }
+}
+
+fn click_menu_bar_icon<R: Runtime>(app: &AppHandle<R>, rect: tauri::Rect) {
+    let shown = popover_shown(app);
+    let click = {
+        let state = app.state::<TrayState>();
+        let mut popover = state.popover.lock().expect("tray popover poisoned");
+        popover.anchor = Some(rect);
+        menu_bar_click(&mut popover, shown, std::time::Instant::now())
+    };
+    match click {
+        MenuBarClick::ClosePopover => close_popover(app),
+        MenuBarClick::OpenPopover => open_popover(app, rect),
+        MenuBarClick::ToggleWindow => {
+            toggle_main_window(app, false);
+        }
+    }
+}
+
+fn popover_shown<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let state = app.state::<TrayState>();
+    let opening = state.popover.lock().expect("tray popover poisoned").opening;
+    opening || app.get_webview_window(POPOVER_LABEL).is_some()
 }
 
 /// Read the current list on the UI thread. A delayed update from another Zone must not put
@@ -656,7 +799,7 @@ fn open_popover<R: Runtime>(app: &AppHandle<R>, rect: tauri::Rect) {
         let state = app.state::<TrayState>();
         let mut popover = state.popover.lock().expect("tray popover poisoned");
         let Some(height) = popover.height else { return };
-        if !state.is_enabled() || popover.opening || popover.clicked || app.get_webview_window(POPOVER_LABEL).is_some() {
+        if !state.is_enabled() || popover.opening || !popover.wanted() || app.get_webview_window(POPOVER_LABEL).is_some() {
             return;
         }
         popover.opening = true;
@@ -671,7 +814,8 @@ fn open_popover<R: Runtime>(app: &AppHandle<R>, rect: tauri::Rect) {
             .resizable(false)
             .skip_taskbar(true)
             .always_on_top(true)
-            .focusable(false)
+            // On macOS it takes the focus, so that a click elsewhere or Esc closes it.
+            .focusable(CLICK_POPOVER)
             .focused(false)
             .accept_first_mouse(true)
             .visible(false)
@@ -682,13 +826,17 @@ fn open_popover<R: Runtime>(app: &AppHandle<R>, rect: tauri::Rect) {
             let layout = {
                 let mut popover = state.popover.lock().expect("tray popover poisoned");
                 popover.opening = false;
-                popover.height.filter(|_| state.is_enabled() && popover.inside && !popover.clicked)
+                popover.height.filter(|_| state.is_enabled() && popover.wanted())
                     .map(|height| (popover.anchor.unwrap_or(rect), height))
             };
             let Ok(window) = built else { return };
             if let Some((rect, height)) = layout {
                 fit_popover(&window, rect, height);
                 let _ = window.show();
+                if CLICK_POPOVER {
+                    dismiss_on_blur(&window);
+                    let _ = window.set_focus();
+                }
             } else {
                 let _ = window.destroy();
             }
@@ -761,8 +909,28 @@ fn leave_popover<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// Once it had the focus, losing it means something else was clicked.
+fn dismiss_on_blur<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    let app = window.app_handle().clone();
+    let focused = AtomicBool::new(false);
+    window.on_window_event(move |event| match event {
+        tauri::WindowEvent::Focused(true) => focused.store(true, Ordering::Release),
+        tauri::WindowEvent::Focused(false) if focused.swap(false, Ordering::AcqRel) => {
+            app.state::<TrayState>().popover.lock().expect("tray popover poisoned").dismissed_at =
+                Some(std::time::Instant::now());
+            close_popover(&app);
+        }
+        _ => {}
+    });
+}
+
 fn close_popover<R: Runtime>(app: &AppHandle<R>) {
-    app.state::<TrayState>().popover.lock().expect("tray popover poisoned").over_window = false;
+    {
+        let state = app.state::<TrayState>();
+        let mut popover = state.popover.lock().expect("tray popover poisoned");
+        popover.over_window = false;
+        popover.pinned = false;
+    }
     if let Some(window) = app.get_webview_window(POPOVER_LABEL) {
         let _ = window.destroy();
     }
@@ -771,6 +939,9 @@ fn close_popover<R: Runtime>(app: &AppHandle<R>) {
 /// The pointer entered or left the popover itself.
 #[tauri::command]
 pub fn tray_popover_hover(app: AppHandle, inside: bool) {
+    if CLICK_POPOVER {
+        return;
+    }
     let state = app.state::<TrayState>();
     state.popover.lock().expect("tray popover poisoned").over_window = inside;
     if inside {
@@ -778,6 +949,12 @@ pub fn tray_popover_hover(app: AppHandle, inside: bool) {
     } else {
         leave_popover(&app);
     }
+}
+
+/// Esc in the popover.
+#[tauri::command]
+pub fn tray_popover_close(app: AppHandle) {
+    close_popover(&app);
 }
 
 /// A row of the popover was clicked; without an alert, its "all" row.
@@ -888,20 +1065,6 @@ fn status_text(labels: &TrayLabels, status: ServiceStatus, deployment: Deploymen
             format!("{base} ({suffix})")
         }
     }
-}
-
-fn title_text(labels: &TrayLabels, status: ServiceStatus) -> String {
-    let raw = match status {
-        ServiceStatus::Running => &labels.title_running,
-        ServiceStatus::Stopped => &labels.title_stopped,
-        ServiceStatus::Error => &labels.title_error,
-        ServiceStatus::NotActivated => &labels.title_not_activated,
-        ServiceStatus::NeedsSetup => &labels.title_needs_setup,
-        ServiceStatus::Starting => &labels.title_starting,
-        ServiceStatus::Stopping => &labels.title_stopping,
-        ServiceStatus::Refreshing => &labels.title_refreshing,
-    };
-    raw.clone()
 }
 
 fn can_start(status: ServiceStatus) -> bool {
@@ -1208,6 +1371,28 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_bar_click_opens_what_arrived_or_else_the_window() {
+        let now = std::time::Instant::now();
+        let mut popover = PopoverState::default();
+        assert_eq!(menu_bar_click(&mut popover, false, now), MenuBarClick::ToggleWindow);
+        assert!(!popover.pinned);
+
+        popover.height = Some(176.0);
+        assert_eq!(menu_bar_click(&mut popover, false, now), MenuBarClick::OpenPopover);
+        assert!(popover.pinned);
+        assert_eq!(menu_bar_click(&mut popover, true, now), MenuBarClick::ClosePopover);
+
+        // the click on the icon is what took its focus away
+        popover.dismissed_at = Some(now);
+        assert_eq!(menu_bar_click(&mut popover, false, now + Duration::from_millis(100)), MenuBarClick::ClosePopover);
+        assert_eq!(menu_bar_click(&mut popover, false, now + Duration::from_millis(150)), MenuBarClick::OpenPopover);
+        popover.dismissed_at = Some(now);
+        assert_eq!(menu_bar_click(&mut popover, false, now + REOPEN_GRACE * 2), MenuBarClick::OpenPopover);
+    }
+
+    // macOS acts on clicks only: `a_menu_bar_click_opens_what_arrived_or_else_the_window`.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
     fn one_toggle_per_primary_release_with_or_without_unread() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
 
@@ -1243,12 +1428,35 @@ mod tests {
 
     #[test]
     fn unread_marks_the_corner_only() {
-        let icon = tray_icon(false, true).unwrap();
-        let marked = tray_icon(true, true).unwrap();
-        let at = |image: &Image, x: u32, y: u32| image.rgba()[((y * image.width() + x) * 4) as usize..][..4].to_vec();
+        let icon = tray_icon(ServiceStatus::Running, false, true).unwrap();
+        let marked = tray_icon(ServiceStatus::Running, true, true).unwrap();
         let (width, height) = (icon.width(), icon.height());
-        assert_eq!(at(&marked, width - 7, 6), vec![0xe5, 0x48, 0x4d, 255]);
-        assert_eq!(at(&marked, 2, height - 3), at(&icon, 2, height - 3));
+        assert_eq!(pixel(&marked, width - 7, 6), vec![0xe5, 0x48, 0x4d, 255]);
+        assert_eq!(pixel(&marked, 2, height - 3), pixel(&icon, 2, height - 3));
+        assert_eq!(pixel(&marked, width - 8, height - 8), pixel(&icon, width - 8, height - 8));
+    }
+
+    #[test]
+    fn a_failed_service_marks_the_other_corner_with_a_warning() {
+        let icon = tray_icon(ServiceStatus::Running, true, true).unwrap();
+        let failed = tray_icon(ServiceStatus::Error, true, true).unwrap();
+        let (width, height) = (icon.width(), icon.height());
+        // the badge, with a white "!" in its middle
+        let center = (width - 8, height - 8);
+        assert_eq!(pixel(&failed, center.0, center.1 - 3), vec![255, 255, 255, 255]);
+        assert_eq!(pixel(&failed, center.0 - 4, center.1), vec![0xf5, 0x9e, 0x0b, 255]);
+        // the unread dot and the rest of the icon stay
+        assert_eq!(pixel(&failed, width - 7, 6), pixel(&icon, width - 7, 6));
+        assert_eq!(pixel(&failed, 2, height - 3), pixel(&icon, 2, height - 3));
+        // the other statuses leave the icon as it is
+        for status in [ServiceStatus::Stopped, ServiceStatus::Starting, ServiceStatus::Refreshing] {
+            assert_eq!(tray_icon(status, true, true).unwrap().rgba(), icon.rgba());
+        }
+        assert_ne!(tray_icon(ServiceStatus::NeedsSetup, true, true).unwrap().rgba(), icon.rgba());
+    }
+
+    fn pixel(image: &Image, x: u32, y: u32) -> Vec<u8> {
+        image.rgba()[((y * image.width() + x) * 4) as usize..][..4].to_vec()
     }
 
     #[test]

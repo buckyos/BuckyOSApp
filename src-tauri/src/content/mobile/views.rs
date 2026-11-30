@@ -615,6 +615,10 @@ fn at_page(app: &AppHandle, id: &str, url: &str, kind: &str) {
         }
         return;
     }
+    if kind == "started" {
+        // A new document took the view over: what the one before told the main page is gone with it.
+        emit_view(app, "document", view.shown());
+    }
     if !zone_page(&view, &url) {
         return;
     }

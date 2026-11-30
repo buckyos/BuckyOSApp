@@ -1,14 +1,21 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { MessageCircle } from "lucide-react";
+import type { HeaderEvent, HeaderMenuItem } from "buckyos/app-frame";
+import { headerModel, type HeaderMenuEntry } from "@buckyos-desktop/appframe/header.ts";
+import { footerInset } from "@buckyos-desktop/appframe/metrics.ts";
 import { Button } from "../../components/ui/Button";
-import { Empty, Spinner } from "../../components/ui/States";
+import { Empty, Notice, Spinner } from "../../components/ui/States";
+import { useCatalog } from "../../features/apps/useCatalog";
+import { useSystemInset } from "../../features/container/insets";
 import { useStage } from "../../features/container/stage";
+import { CLIENT_TITLE_ITEM, SystemHeader } from "../../features/container/SystemHeader";
 import { ViewCover } from "../../features/container/ViewCover";
 import { clientRuntime } from "../../features/content/clientRuntime";
 import { failureText, type FailureTold } from "../../features/content/openFailure";
 import { hideViews, type MobileView } from "../../features/content/mobileViews";
-import { tabViewId, type PhoneTab } from "../../features/content/phoneTabs";
+import { navStepsAside, tabViewId, type PhoneTab } from "../../features/content/phoneTabs";
+import { useBlock } from "../../features/content/useOverlay";
 import { useRuntime } from "../../features/content/useRuntime";
 import { SessionNotice } from "../../features/zone/SessionNotice";
 import { useZones } from "../../features/zone/ZoneContext";
@@ -16,16 +23,33 @@ import { zoneTitle, type ZoneView } from "../../features/zone/types";
 import { useI18n } from "../../i18n";
 import "../../features/container/container.css";
 
-/** A tab of the navigation that shows one of the Zone's pages. `top` is above it. */
-export const PhoneTabPage: React.FC<{ tab: PhoneTab; top?: React.ReactNode }> = ({ tab, top }) => {
+/** Items the client puts at the start of a tab's title menu (the feed's choice of what to show). */
+export interface TabTitleMenu {
+    items: HeaderMenuItem[];
+    onSelect: (id: string) => void;
+}
+
+const CLIENT = CLIENT_TITLE_ITEM;
+const SETTINGS = "settings";
+const SYSTEM_INFO = "system-info";
+
+/**
+ * A tab of the navigation that shows one of the Zone's pages: Home (the Zone's desktop), messages or the
+ * feed. The view runs from the top of the screen to its bottom, under the immersive title row and the
+ * floating tabs; the page is told what they cover.
+ */
+export const PhoneTabPage: React.FC<{
+    tab: PhoneTab;
+    title: string;
+    titleMenu?: TabTitleMenu;
+}> = ({ tab, title, titleMenu }) => {
     const { t } = useI18n();
     const navigate = useNavigate();
     const { current } = useZones();
     return (
         <div className="phone-tab" data-testid={`tab-${tab}`}>
-            {top ?? <div className="phone-strip" />}
             {current ? (
-                <ZoneTab key={`${current.did}|${tab}`} zone={current} tab={tab} />
+                <ZoneTab key={`${current.did}|${tab}`} zone={current} tab={tab} title={title} titleMenu={titleMenu} />
             ) : (
                 <div className="phone-message">
                     <Empty icon={<MessageCircle size={26} strokeWidth={1.6} />} title={t("zones.none")} text={t(`phone.no_zone_${tab}`)}>
@@ -37,9 +61,16 @@ export const PhoneTabPage: React.FC<{ tab: PhoneTab; top?: React.ReactNode }> = 
     );
 };
 
-const ZoneTab: React.FC<{ zone: ZoneView; tab: PhoneTab }> = ({ zone, tab }) => {
+const ZoneTab: React.FC<{
+    zone: ZoneView;
+    tab: PhoneTab;
+    title: string;
+    titleMenu?: TabTitleMenu;
+}> = ({ zone, tab, title, titleMenu }) => {
     const { t } = useI18n();
-    const { views, front, leaving } = useRuntime();
+    const navigate = useNavigate();
+    const { views, front, leaving, headers, scrolls } = useRuntime();
+    const { zones } = useZones();
     const id = tabViewId(zone.did, tab);
     const view = views.find((candidate) => candidate.id === id) as MobileView | undefined;
     const ready = zone.session.state === "signed_in";
@@ -47,6 +78,8 @@ const ZoneTab: React.FC<{ zone: ZoneView; tab: PhoneTab }> = ({ zone, tab }) => 
     const stageRef = React.useRef<HTMLDivElement | null>(null);
     const alive = React.useRef(true);
     const opening = React.useRef(false);
+    const bottom = useSystemInset("bottom");
+    const [rowHeight, setRowHeight] = React.useState(0);
     // An app in front covers this page; its view has the stage.
     useStage(stageRef, view && !front ? view.id : null);
 
@@ -78,29 +111,129 @@ const ZoneTab: React.FC<{ zone: ZoneView; tab: PhoneTab }> = ({ zone, tab }) => 
         if (missing && !failed) void open();
     }, [missing, failed, open]);
 
+    // The tabs float over the end of the page; the room for them stays while scrolling hides them, and goes while
+    // they step aside for the page (Message Hub's conversation).
+    const aside = navStepsAside(tab, view ? headers[view.id] : undefined);
+    React.useEffect(() => {
+        clientRuntime.frames.setInsets(id, {
+            top: rowHeight,
+            bottom: aside ? bottom : footerInset(bottom),
+        });
+    }, [id, rowHeight, bottom, aside]);
+    // Coming back to the tab: its bars show again.
+    React.useEffect(() => clientRuntime.scrolled(id), [id]);
+
+    const header = view ? (headers[view.id] ?? {}) : {};
+    const home = tab === "desktop";
+    const pageTitleMenu = header.title_menu ?? [];
+    const model = headerModel(
+        {
+            ...header,
+            ...(home ? { title: "" } : {}),
+            title_menu: [
+                ...(titleMenu?.items.map((item) => ({
+                    ...item,
+                    id: CLIENT + item.id,
+                })) ?? []),
+                ...pageTitleMenu,
+            ],
+        },
+        {
+            kind: "immersive",
+            fallbackTitle: home ? "" : title,
+            mainWindow: true,
+            canGoBack: header.back === true,
+            zone: zones.length > 1 ? { name: zoneTitle(zone) } : null,
+            systemMenu: home
+                ? [
+                      { id: SETTINGS, label: t("container.settings"), icon: "settings" },
+                      {
+                          id: SYSTEM_INFO,
+                          label: t("container.system_info"),
+                          icon: "info",
+                      },
+                  ]
+                : [],
+            minimize: false,
+        }
+    );
+    const onEvent = (event: HeaderEvent) => {
+        if (event.kind === "title" && event.id?.startsWith(CLIENT)) titleMenu?.onSelect(event.id.slice(CLIENT.length));
+        else if (view) clientRuntime.frames.headerEvent(view.id, event);
+    };
+    const onMenu = (entry: Extract<HeaderMenuEntry, { item: unknown }>) => {
+        if (entry.source === "app") onEvent({ kind: "menu", id: entry.item.id });
+        else navigate(entry.item.id === SETTINGS ? "/main/setting" : "/main/setting/about");
+    };
+    const scroll = scrolls[id];
+
     if (view) {
         return (
             <div className="phone-stage" ref={stageRef}>
                 <ViewCover view={view} />
+                <SystemHeader
+                    model={model}
+                    onBack={() => void clientRuntime.frames.back(view.id)}
+                    onEvent={onEvent}
+                    onMenu={onMenu}
+                    scrolled={(scroll?.top ?? 0) > 0}
+                    secondRowHidden={scroll?.hidden ?? false}
+                    overView={!front}
+                    onHeight={setRowHeight}
+                    testId={`tab-header-${tab}`}
+                />
+                {home ? <HomeBanner zone={zone} top={rowHeight} /> : null}
             </div>
         );
     }
+    // No view (the Zone is not reachable, not signed in, the view is on its way): the same row, on its own ground.
     return (
-        <div className="phone-message">
+        <>
+            <SystemHeader
+                model={{ ...model, kind: "standard", secondRow: null }}
+                onBack={() => undefined}
+                onEvent={onEvent}
+                onMenu={onMenu}
+                testId={`tab-header-${tab}`}
+            />
+            <div className="phone-message">
+                <SessionNotice zone={zone} />
+                {ready ? (
+                    failed ? (
+                        <Empty
+                            text={failureText(t, failed, {
+                                zone: zoneTitle(zone),
+                                app: tab === "messagehub" ? "Message Hub" : tab === "homestation" ? "HomeStation" : zoneTitle(zone),
+                            })}
+                        >
+                            <Button size="sm" onClick={() => void open()}>
+                                {t("ui.retry")}
+                            </Button>
+                        </Empty>
+                    ) : (
+                        <Empty>
+                            <Spinner label={t("ui.loading")} />
+                        </Empty>
+                    )
+                ) : null}
+            </div>
+        </>
+    );
+};
+
+/** What Home has to say about the Zone itself, under its title row: the sign-in and an upgrade it needs. */
+const HomeBanner: React.FC<{ zone: ZoneView; top: number }> = ({ zone, top }) => {
+    const { t } = useI18n();
+    const { catalog } = useCatalog(zone);
+    const ref = React.useRef<HTMLDivElement | null>(null);
+    const upgrade = catalog?.systemApps === "unavailable";
+    const signIn = zone.session.state !== "signed_in";
+    useBlock(ref, upgrade || signIn);
+    if (!upgrade && !signIn) return null;
+    return (
+        <div ref={ref} className="home-banner" style={{ top: top + 8 }} data-testid="home-banner">
             <SessionNotice zone={zone} />
-            {ready ? (
-                failed ? (
-                    <Empty text={failureText(t, failed, { zone: zoneTitle(zone), app: tab === "messagehub" ? "Message Hub" : "HomeStation" })}>
-                        <Button size="sm" onClick={() => void open()}>
-                            {t("ui.retry")}
-                        </Button>
-                    </Empty>
-                ) : (
-                    <Empty>
-                        <Spinner label={t("ui.loading")} />
-                    </Empty>
-                )
-            ) : null}
+            {upgrade ? <Notice tone="warn">{t("apps.upgrade", { zone: zoneTitle(zone) })}</Notice> : null}
         </div>
     );
 };

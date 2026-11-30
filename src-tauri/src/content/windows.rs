@@ -545,6 +545,11 @@ fn build<R: Runtime>(app: &AppHandle<R>, view: &View, request: &OpenView) -> tau
         }
         let app = window.app_handle();
         let url = payload.url();
+        // A new document took the window over (`Started` comes when it is committed): what the
+        // one before told the main page is gone with it, its frame hello first of all.
+        if let Some(view) = views(app).get(&load_id) {
+            emit_view(app, "document", view.info.clone());
+        }
         let changed = views(app).update(&load_id, |view| {
             let host = url.host_str().unwrap_or_default();
             if classify_host(host, &view.zone_host).is_none() {

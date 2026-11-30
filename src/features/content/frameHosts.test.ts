@@ -29,6 +29,23 @@ function setup(patch: Partial<FrameHostsOptions> = {}) {
 }
 
 describe("frame hosts", () => {
+    it("on a phone draw the header of this version: they tell the page what covers it and hear where it scrolled", () => {
+        const onScroll = vi.fn();
+        const { hosts, sent, message, hello } = setup({ formFactor: "mobile", container: "mobile-app", onScroll });
+        hosts.setInsets(view.id, { top: 104, bottom: 110 });
+        hello();
+        const init = sent[0].payload.payload;
+        expect(init.shellCapabilities).toEqual(expect.arrayContaining(["header", "header.v2"]));
+        expect(init.insets).toEqual({ top: 104, bottom: 110 });
+        hosts.setInsets(view.id, { top: 104, bottom: 110 });
+        hosts.setInsets(view.id, { top: 52, bottom: 110 });
+        expect(sent.filter((entry) => entry.payload.type === "frame.insets").map((entry) => entry.payload.payload)).toEqual([{ top: 52, bottom: 110 }]);
+        message("frame.scroll", { top: 300, end: false });
+        expect(onScroll).toHaveBeenCalledWith(view, { top: 300, end: false });
+        hosts.headerEvent(view.id, { kind: "address", value: "example.org" });
+        expect(sent.at(-1)?.payload).toMatchObject({ type: "header.event", payload: { kind: "address", value: "example.org" } });
+    });
+
     it("answer a page's hello with what the client knows about the view", () => {
         const { sent, hello } = setup();
         hello();
@@ -81,6 +98,47 @@ describe("frame hosts", () => {
         const asked = sent.find((entry) => entry.payload.type === "frame.beforeClose")!;
         message("frame.beforeCloseResult", { decision: "deny" }, { replyTo: asked.payload.id });
         expect(await answer).toBe(false);
+    });
+
+    it("keep a view open while its page asks its user, and close it when the page asks", async () => {
+        const { hosts, sent, options, message, hello } = setup();
+        hello();
+        const answer = hosts.mayClose("v1");
+        const asked = sent.find((entry) => entry.payload.type === "frame.beforeClose")!;
+        message("frame.beforeCloseResult", { decision: "pending" }, { replyTo: asked.payload.id });
+        expect(await answer).toBe(false);
+        message("window.requestClose", {});
+        expect(options.onRequestClose).toHaveBeenCalledWith(view);
+    });
+
+    it("do not ask a new document that never said hello whether it may close", async () => {
+        const { hosts, sent, hello } = setup();
+        hello();
+        hosts.reset("v1");
+        expect(await hosts.mayClose("v1")).toBe(true);
+        expect(sent.filter((entry) => entry.payload.type === "frame.beforeClose")).toEqual([]);
+    });
+
+    it("let a view close whose page went away while it was asked", async () => {
+        const { hosts, hello } = setup();
+        hello();
+        const answer = hosts.mayClose("v1");
+        hosts.reset("v1");
+        expect(await answer).toBe(true);
+    });
+
+    it("give the next document of a view its launch and focus", () => {
+        const { hosts, sent, message, hello } = setup();
+        const launch = { requestId: "q", source: { kind: "cyfs-path" as const, path: "cyfs:///a.txt" } };
+        hosts.setLaunch("v1", launch);
+        hello();
+        hosts.setFocused("v1", true);
+        hosts.reset("v1");
+        sent.length = 0;
+        message("frame.hello", { nonce: "n2", appCapabilities: ["beforeClose"] });
+        expect(sent.map((entry) => entry.payload.type)).toEqual(["frame.init", "frame.focusChanged"]);
+        expect(sent[0].payload.payload).toMatchObject({ nonce: "n2", launch });
+        expect(sent[1].payload.payload).toEqual({ focused: true });
     });
 
     it("hand content to a running page and take its answer", async () => {
