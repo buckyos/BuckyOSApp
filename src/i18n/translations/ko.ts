@@ -672,6 +672,8 @@ export default {
         home: "홈",
         settings: "설정",
         system_info: "시스템 정보",
+        all_apps: "모든 앱",
+        memory_short: "메모리",
     },
     native: {
         service_title: "알림이 켜져 있음",

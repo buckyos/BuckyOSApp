@@ -7,7 +7,7 @@ import { PhoneTabPage } from "./PhoneTabPage";
 import "../../features/container/container.css";
 
 /**
- * Home: the Zone's own desktop (its WebUI at `/`), scrolled up and down, in a view of the tab. The account
+ * Home: the Zone's own desktop (its WebUI at `/`), its pages swiped sideways, in a view of the tab. The account
  * and the Zone switch, the open apps, Settings and system information are in the system drawer (the
  * avatar). Without a Zone the client shows how to get one.
  */

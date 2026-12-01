@@ -14,13 +14,12 @@ describe("the tabs of the phone that show a Zone page", () => {
 });
 
 describe("the navigation stepping aside", () => {
-    it("does so while Message Hub is past its list, and only there", () => {
+    it("does so while a tab's page is past its root (a conversation, a feed detail), and only then", () => {
         expect(navStepsAside("messagehub", { back: true })).toBe(true);
+        expect(navStepsAside("homestation", { back: true })).toBe(true);
         expect(navStepsAside("messagehub", { back: false })).toBe(false);
-        expect(navStepsAside("messagehub", {})).toBe(false);
+        expect(navStepsAside("homestation", {})).toBe(false);
         expect(navStepsAside("messagehub", undefined)).toBe(false);
-        expect(navStepsAside("homestation", { back: true })).toBe(false);
-        expect(navStepsAside("desktop", { back: true })).toBe(false);
         expect(navStepsAside(null, { back: true })).toBe(false);
     });
 });

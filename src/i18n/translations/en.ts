@@ -727,6 +727,8 @@ export default {
         home: "Home",
         settings: "Settings",
         system_info: "System info",
+        all_apps: "All apps",
+        memory_short: "MEM",
     },
     native: {
         service_title: "Notifications are on",

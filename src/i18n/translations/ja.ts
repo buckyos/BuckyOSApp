@@ -672,6 +672,8 @@ export default {
         home: "ホーム",
         settings: "設定",
         system_info: "システム情報",
+        all_apps: "すべてのアプリ",
+        memory_short: "メモリ",
     },
     native: {
         service_title: "通知はオンです",

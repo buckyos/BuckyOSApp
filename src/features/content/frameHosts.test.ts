@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { FrameHosts, type FrameHostsOptions } from "./frameHosts";
 
 const view = { id: "v1", zone: "did:bns:bob", app: "notes", appInstance: "notes@bob" };
+/** A view's messages go out one after another: what was sent after the first has reached the page by then. */
+const delivered = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function setup(patch: Partial<FrameHostsOptions> = {}) {
     const sent: { view: string; event: string; payload: { type: string; payload: any; id?: string } }[] = [];
@@ -29,7 +31,7 @@ function setup(patch: Partial<FrameHostsOptions> = {}) {
 }
 
 describe("frame hosts", () => {
-    it("on a phone draw the header of this version: they tell the page what covers it and hear where it scrolled", () => {
+    it("on a phone draw the header of this version: they tell the page what covers it and hear where it scrolled", async () => {
         const onScroll = vi.fn();
         const { hosts, sent, message, hello } = setup({ formFactor: "mobile", container: "mobile-app", onScroll });
         hosts.setInsets(view.id, { top: 104, bottom: 110 });
@@ -39,10 +41,12 @@ describe("frame hosts", () => {
         expect(init.insets).toEqual({ top: 104, bottom: 110 });
         hosts.setInsets(view.id, { top: 104, bottom: 110 });
         hosts.setInsets(view.id, { top: 52, bottom: 110 });
+        await delivered();
         expect(sent.filter((entry) => entry.payload.type === "frame.insets").map((entry) => entry.payload.payload)).toEqual([{ top: 52, bottom: 110 }]);
         message("frame.scroll", { top: 300, end: false });
         expect(onScroll).toHaveBeenCalledWith(view, { top: 300, end: false });
         hosts.headerEvent(view.id, { kind: "address", value: "example.org" });
+        await delivered();
         expect(sent.at(-1)?.payload).toMatchObject({ type: "header.event", payload: { kind: "address", value: "example.org" } });
     });
 
@@ -81,10 +85,11 @@ describe("frame hosts", () => {
         expect(sent).toEqual([]);
     });
 
-    it("tell running pages about a new theme", () => {
+    it("tell running pages about a new theme", async () => {
         const { hosts, sent, hello } = setup();
         hello();
         hosts.lookChanged();
+        await delivered();
         expect(sent.map((entry) => entry.payload.type)).toEqual(["frame.init", "frame.themeChanged", "frame.localeChanged"]);
         expect(sent[1].payload.payload).toEqual({ mode: "dark", accent: "#112233" });
     });
@@ -95,6 +100,7 @@ describe("frame hosts", () => {
         expect(await hosts.mayClose("nobody")).toBe(true);
         hello();
         const answer = hosts.mayClose("v1");
+        await delivered();
         const asked = sent.find((entry) => entry.payload.type === "frame.beforeClose")!;
         message("frame.beforeCloseResult", { decision: "deny" }, { replyTo: asked.payload.id });
         expect(await answer).toBe(false);
@@ -104,6 +110,7 @@ describe("frame hosts", () => {
         const { hosts, sent, options, message, hello } = setup();
         hello();
         const answer = hosts.mayClose("v1");
+        await delivered();
         const asked = sent.find((entry) => entry.payload.type === "frame.beforeClose")!;
         message("frame.beforeCloseResult", { decision: "pending" }, { replyTo: asked.payload.id });
         expect(await answer).toBe(false);
@@ -127,15 +134,17 @@ describe("frame hosts", () => {
         expect(await answer).toBe(true);
     });
 
-    it("give the next document of a view its launch and focus", () => {
+    it("give the next document of a view its launch and focus", async () => {
         const { hosts, sent, message, hello } = setup();
         const launch = { requestId: "q", source: { kind: "cyfs-path" as const, path: "cyfs:///a.txt" } };
         hosts.setLaunch("v1", launch);
         hello();
         hosts.setFocused("v1", true);
         hosts.reset("v1");
+        await delivered();
         sent.length = 0;
         message("frame.hello", { nonce: "n2", appCapabilities: ["beforeClose"] });
+        await delivered();
         expect(sent.map((entry) => entry.payload.type)).toEqual(["frame.init", "frame.focusChanged"]);
         expect(sent[0].payload.payload).toMatchObject({ nonce: "n2", launch });
         expect(sent[1].payload.payload).toEqual({ focused: true });
@@ -147,8 +156,34 @@ describe("frame hosts", () => {
         expect(await hosts.sendOpen("v1", request)).toBe("refused");
         hello();
         const answer = hosts.sendOpen("v1", request);
+        await delivered();
         const asked = sent.find((entry) => entry.payload.type === "frame.open")!;
         message("frame.openResult", { accepted: true }, { replyTo: asked.payload.id });
         expect(await answer).toBe("accepted");
+    });
+
+    it("hand a view's messages to its page in the order they were sent, one reaching it before the next goes", async () => {
+        const reached: string[] = [];
+        let finish: () => void = () => undefined;
+        const { hosts, hello } = setup({
+            formFactor: "mobile",
+            container: "mobile-app",
+            emit: (_viewId, _event, payload) => {
+                const { type, payload: body } = payload as { type: string; payload: { top?: number } };
+                const name = type === "frame.insets" ? `insets ${body.top}` : type;
+                // The first takes its time; nothing after it may overtake it.
+                if (name === "insets 0") return new Promise<void>((resolve) => (finish = () => (reached.push(name), resolve())));
+                reached.push(name);
+                return Promise.resolve();
+            },
+        });
+        hello();
+        hosts.setInsets(view.id, { top: 0, bottom: 110 });
+        hosts.setInsets(view.id, { top: 166, bottom: 110 });
+        await delivered();
+        expect(reached).toEqual(["frame.init"]);
+        finish();
+        await delivered();
+        expect(reached).toEqual(["frame.init", "insets 0", "insets 166"]);
     });
 });

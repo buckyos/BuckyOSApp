@@ -41,7 +41,9 @@ const Container: React.FC<{ view: MobileView; zone: ZoneView }> = ({ view, zone 
     const stageRef = React.useRef<HTMLDivElement | null>(null);
     useStage(stageRef, view.id);
     const bottom = useSystemInset("bottom");
-    const [rowHeight, setRowHeight] = React.useState(0);
+    // Null until the row has measured itself: a 0 first would put the page under the row for a moment, or for good
+    // when the two messages reach it the other way round.
+    const [rowHeight, setRowHeight] = React.useState<number | null>(null);
 
     const header = headers[view.id] ?? {};
     const kind = headerKind(catalog ? findApp(catalog, view.appInstance)?.window.mobile_header : undefined);
@@ -57,7 +59,8 @@ const Container: React.FC<{ view: MobileView; zone: ZoneView }> = ({ view, zone 
     const scroll = scrolls[view.id];
 
     React.useEffect(() => {
-        clientRuntime.frames.setInsets(view.id, { top: kind === "immersive" ? rowHeight : 0, bottom });
+        if (kind === "immersive" && rowHeight === null) return;
+        clientRuntime.frames.setInsets(view.id, { top: kind === "immersive" ? (rowHeight ?? 0) : 0, bottom });
     }, [view.id, kind, rowHeight, bottom]);
 
     const minimize = () => {

@@ -683,6 +683,8 @@ const es = {
         home: "Inicio",
         settings: "Ajustes",
         system_info: "Información del sistema",
+        all_apps: "Todas las apps",
+        memory_short: "RAM",
     },
     native: {
         service_title: "Las notificaciones están activadas",

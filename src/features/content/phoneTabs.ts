@@ -19,8 +19,9 @@ export function tabViewId(zone: string, tab: PhoneTab): string {
     return appWindowId(zone, tab, "");
 }
 
-/** Message Hub went past its list (a conversation, what opens over it: its header has Back): the navigation steps
- * aside, and the page gets the bottom of the screen for its composer. Back on the list, the navigation returns. */
+/** A tab's page went past its root (Message Hub's conversation, a Home Station detail, what opens over them: its
+ * header has Back): the navigation steps aside, and the page gets the bottom of the screen (a composer, the
+ * detail's own bar). Back on the root, the navigation returns. */
 export function navStepsAside(tab: PhoneTab | null, header: HeaderState | undefined): boolean {
-    return tab === "messagehub" && header?.back === true;
+    return tab !== null && header?.back === true;
 }

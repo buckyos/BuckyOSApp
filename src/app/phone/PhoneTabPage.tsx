@@ -79,7 +79,8 @@ const ZoneTab: React.FC<{
     const alive = React.useRef(true);
     const opening = React.useRef(false);
     const bottom = useSystemInset("bottom");
-    const [rowHeight, setRowHeight] = React.useState(0);
+    // Null until the row has measured itself (see AppContainer): coming back to the tab sends nothing new.
+    const [rowHeight, setRowHeight] = React.useState<number | null>(null);
     // An app in front covers this page; its view has the stage.
     useStage(stageRef, view && !front ? view.id : null);
 
@@ -115,6 +116,7 @@ const ZoneTab: React.FC<{
     // they step aside for the page (Message Hub's conversation).
     const aside = navStepsAside(tab, view ? headers[view.id] : undefined);
     React.useEffect(() => {
+        if (rowHeight === null) return;
         clientRuntime.frames.setInsets(id, {
             top: rowHeight,
             bottom: aside ? bottom : footerInset(bottom),
@@ -182,7 +184,7 @@ const ZoneTab: React.FC<{
                     onHeight={setRowHeight}
                     testId={`tab-header-${tab}`}
                 />
-                {home ? <HomeBanner zone={zone} top={rowHeight} /> : null}
+                {home ? <HomeBanner zone={zone} top={rowHeight ?? 0} /> : null}
             </div>
         );
     }

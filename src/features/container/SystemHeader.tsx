@@ -16,9 +16,7 @@ import { useI18n } from "../../i18n";
 import { overlays } from "../content/mobileViews";
 import { useBack, useBlock, useGlass } from "../content/useOverlay";
 import { isIosShell } from "../../utils/platform";
-import { useDidContext } from "../did/DidContext";
-import { getIdentityAvatar, getIdentityDid, getIdentityDisplayName } from "../did/identityView";
-import { avatarDisplayUrl } from "../did/ownerDocument";
+import { useAccountAvatar } from "../zone/accountAvatar";
 import { headerIcon } from "./headerIcons";
 import { systemDrawer } from "./drawer";
 import "./container.css";
@@ -75,8 +73,7 @@ function Blocked({
 
 export const HeaderAvatar: React.FC<{ onClick?: () => void; size?: number }> = ({ onClick, size = 38 }) => {
     const { t } = useI18n();
-    const { activeDid } = useDidContext();
-    const name = getIdentityDisplayName(activeDid) || t("common.account.unnamed");
+    const account = useAccountAvatar();
     return (
         <button
             type="button"
@@ -85,7 +82,7 @@ export const HeaderAvatar: React.FC<{ onClick?: () => void; size?: number }> = (
             onClick={onClick ?? (() => systemDrawer.open())}
             data-testid="header-avatar"
         >
-            <Avatar src={avatarDisplayUrl(getIdentityAvatar(activeDid))} name={name} id={getIdentityDid(activeDid)} size={size} />
+            <Avatar src={account.src} name={account.name} id={account.id} size={size} />
         </button>
     );
 };
@@ -299,7 +296,11 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
     React.useLayoutEffect(() => {
         const header = headerRef.current;
         if (!header || !onHeight) return;
-        const report = () => onHeight(Math.round(header.getBoundingClientRect().bottom));
+        // A row not laid out yet (0) is not a height: the page keeps what it was last told.
+        const report = () => {
+            const bottom = Math.round(header.getBoundingClientRect().bottom);
+            if (bottom > 0) onHeight(bottom);
+        };
         report();
         const observer = new ResizeObserver(report);
         observer.observe(header);

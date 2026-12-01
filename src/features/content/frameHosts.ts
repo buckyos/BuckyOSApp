@@ -58,11 +58,14 @@ interface Hosted {
 
 /** An app that does not answer is taken to agree. */
 const CLOSE_ANSWER_MS = 5000;
+/** How long a message waits for the one before it to reach the page before it goes anyway. */
+const IN_ORDER_WAIT_MS = 1000;
 
 export class FrameHosts {
     private hosts = new Map<string, Hosted>();
     private launches = new Map<string, OpenRequest>();
     private insets = new Map<string, FrameInsets>();
+    private outbox = new Map<string, Promise<void>>();
 
     constructor(private options: FrameHostsOptions) {}
 
@@ -94,11 +97,7 @@ export class FrameHosts {
         let deliver: (message: unknown) => void = () => undefined;
         const host = new AppFrameHost({
             transport: {
-                post: (message: AppFrameMessage) => {
-                    void this.options.emit(view.id, "frame.message", message).catch((error) => {
-                        console.info("[Frame] the view is gone", view.id, error);
-                    });
-                },
+                post: (message: AppFrameMessage) => this.post(view.id, message),
                 onMessage: (callback: (message: unknown) => void) => {
                     deliver = callback;
                     return () => {
@@ -122,6 +121,30 @@ export class FrameHosts {
         this.hosts.delete(viewId);
         this.launches.delete(viewId);
         this.insets.delete(viewId);
+        this.outbox.delete(viewId);
+    }
+
+    /** A view's messages reach its page one after another. Each is a command of its own, and two sent together
+     *  could arrive swapped: a `frame.insets` of 0 after the real one left the page under the title row. */
+    private post(viewId: string, message: AppFrameMessage): void {
+        const send = () =>
+            this.options.emit(viewId, "frame.message", message).catch((error) => {
+                console.info("[Frame] the view is gone", viewId, error);
+            });
+        const before = this.outbox.get(viewId);
+        const sending = before
+            ? new Promise<void>((resolve) => {
+                  const timer = setTimeout(resolve, IN_ORDER_WAIT_MS);
+                  void before.then(() => {
+                      clearTimeout(timer);
+                      resolve();
+                  });
+              }).then(send)
+            : send();
+        this.outbox.set(viewId, sending);
+        void sending.then(() => {
+            if (this.outbox.get(viewId) === sending) this.outbox.delete(viewId);
+        });
     }
 
     /** How much of the view's page the client's header and bars cover (`frame.insets`); only a change is sent. */

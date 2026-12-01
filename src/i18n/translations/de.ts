@@ -683,6 +683,8 @@ const de = {
         home: "Start",
         settings: "Einstellungen",
         system_info: "Systeminformationen",
+        all_apps: "Alle Apps",
+        memory_short: "RAM",
     },
     native: {
         service_title: "Benachrichtigungen sind an",

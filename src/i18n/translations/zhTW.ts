@@ -672,6 +672,8 @@ export default {
         home: "首頁",
         settings: "設定",
         system_info: "系統資訊",
+        all_apps: "全部應用程式",
+        memory_short: "記憶體",
     },
     native: {
         service_title: "通知已開啟",

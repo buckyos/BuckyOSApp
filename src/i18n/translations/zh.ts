@@ -725,6 +725,8 @@ export default {
         home: "首页",
         settings: "设置",
         system_info: "系统信息",
+        all_apps: "全部应用",
+        memory_short: "内存",
     },
     native: {
         service_title: "通知已开启",

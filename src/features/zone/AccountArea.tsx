@@ -5,9 +5,7 @@ import { Avatar } from "../../components/ui/Avatar";
 import { Dot, StateText } from "../../components/ui/States";
 import { useI18n } from "../../i18n";
 import { useBack } from "../content/useOverlay";
-import { useDidContext } from "../did/DidContext";
-import { getIdentityAvatar, getIdentityDid, getIdentityDisplayName } from "../did/identityView";
-import { avatarDisplayUrl } from "../did/ownerDocument";
+import { useAccountAvatar } from "./accountAvatar";
 import { zoneStateKeys } from "./lineView";
 import { sessionLabelKey, sessionTone } from "./sessionView";
 import { zoneTitle } from "./types";
@@ -20,13 +18,13 @@ import "./zones.css";
 export const AccountArea: React.FC = () => {
     const { t } = useI18n();
     const navigate = useNavigate();
-    const { activeDid } = useDidContext();
+    const account = useAccountAvatar();
     const { zones, current } = useZones();
     const { switchTo } = useZoneActions();
     const [open, setOpen] = React.useState(false);
     const areaRef = React.useRef<HTMLDivElement | null>(null);
     const buttonRef = React.useRef<HTMLButtonElement | null>(null);
-    const name = getIdentityDisplayName(activeDid) || t("common.account.unnamed");
+    const { name } = account;
 
     useBack(open, () => setOpen(false));
     React.useEffect(() => {
@@ -64,7 +62,7 @@ export const AccountArea: React.FC = () => {
                 onClick={() => setOpen((value) => !value)}
                 data-testid="account-area"
             >
-                <Avatar src={avatarDisplayUrl(getIdentityAvatar(activeDid))} name={name} id={getIdentityDid(activeDid)} size={40} />
+                <Avatar src={account.src} name={name} id={account.id} size={40} />
                 <span className="account-text">
                     <span className="account-name">{name}</span>
                     {current ? (

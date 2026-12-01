@@ -672,6 +672,8 @@ export default {
         home: "Главная",
         settings: "Настройки",
         system_info: "О системе",
+        all_apps: "Все приложения",
+        memory_short: "ОЗУ",
     },
     native: {
         service_title: "Уведомления включены",
