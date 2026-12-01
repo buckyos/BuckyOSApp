@@ -94,6 +94,14 @@ const COMMANDS: &[&str] = &[
     "tray_popover_hover",
     "tray_popover_close",
     "tray_popover_open",
+    "node_backup_status",
+    "node_backup_plan_export",
+    "node_backup_export",
+    "node_backup_inspect",
+    "node_backup_import",
+    "node_backup_reset",
+    "node_backup_verify",
+    "node_backup_cancel",
 ];
 
 /// Builds and links the Swift side of the client (`ios/ClientPlugin`).

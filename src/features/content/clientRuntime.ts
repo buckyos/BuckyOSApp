@@ -53,6 +53,8 @@ export interface RuntimeHooks {
     confirmZone: (zone: string) => Promise<boolean>;
     /** Makes a Zone the current one; false when the user decided against it (phone). */
     enterZone: (zone: string) => Promise<boolean>;
+    /** Asks before quitting while the local BuckyOS is backed up, restored or reset; false to stay. */
+    confirmQuit: () => Promise<boolean>;
 }
 
 /** On a phone a view is `shown` or `hidden` when the stage follows what this page shows. */
@@ -381,6 +383,7 @@ export class ClientRuntime {
 
     private async quit() {
         await invoke("quit_started").catch(() => undefined);
+        if (this.hooks && !(await this.hooks.confirmQuit())) return;
         if (await this.closeAll()) await invoke("quit_confirmed");
     }
 }

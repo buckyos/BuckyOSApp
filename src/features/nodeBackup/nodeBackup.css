@@ -1,0 +1,130 @@
+.node-backup-problem {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.node-backup-items {
+    max-height: 168px;
+    margin: 0;
+    padding: 8px 12px 8px 28px;
+    overflow-y: auto;
+    border: 1px solid var(--cp-border);
+    border-radius: 10px;
+    font-family: var(--cp-font-mono, ui-monospace, monospace);
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+.node-backup-command {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--cp-border);
+    border-radius: 10px;
+}
+
+.node-backup-command code {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+.node-backup-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+}
+
+.node-backup-progress-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    line-height: 21px;
+}
+
+.node-backup-progress-phase,
+.node-backup-progress-count {
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--cp-muted);
+    overflow-wrap: anywhere;
+}
+
+.node-backup-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--cp-muted);
+}
+
+.node-backup-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+}
+
+.node-backup-card h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 21px;
+}
+
+.node-backup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.node-backup-steps {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.node-backup-steps li {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--cp-muted);
+}
+
+.node-backup-steps li::before {
+    content: "";
+    height: 3px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cp-text) 12%, transparent);
+}
+
+.node-backup-steps li[data-mark='current'],
+.node-backup-steps li[data-mark='failed'] {
+    color: var(--cp-text);
+    font-weight: 600;
+}
+
+.node-backup-steps li[data-mark='current']::before {
+    background: var(--cp-accent);
+}
+
+.node-backup-steps li[data-mark='failed']::before {
+    background: var(--cp-danger);
+}
+
+.node-backup-steps li[data-mark='done']::before,
+.node-backup-steps li[data-mark='skipped']::before {
+    background: color-mix(in srgb, var(--cp-accent) 45%, transparent);
+}

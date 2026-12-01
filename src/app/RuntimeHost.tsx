@@ -23,6 +23,7 @@ import { onLineBack } from "../features/zone/lineEvents";
 import { SignInDialog } from "../features/zone/SignInDialog";
 import { useZoneActions } from "../features/zone/useZoneActions";
 import { useActivation } from "../features/devices/ActivationContext";
+import { getNodeBackup, maintains } from "../features/nodeBackup/session";
 import { useDidContext } from "../features/did/DidContext";
 import { useZones } from "../features/zone/ZoneContext";
 import { zoneTitle } from "../features/zone/types";
@@ -91,6 +92,17 @@ export const RuntimeHost: React.FC = () => {
                     title: translate("zones.enter_title", { zone: zoneTitle(zone) }),
                     message: translate("zones.enter_text", { zone: zoneTitle(zone), host: zone.host }),
                     confirmText: translate("zones.enter_confirm"),
+                });
+            },
+            confirmQuit: () => {
+                if (!maintains(getNodeBackup().running)) return Promise.resolve(true);
+                const translate = latestT.current;
+                showWindow();
+                return askConfirm({
+                    title: translate("node_backup.quit_title"),
+                    message: translate("node_backup.quit_text"),
+                    confirmText: translate("node_backup.quit_confirm"),
+                    danger: true,
                 });
             },
             // What leads here (a link, a notification) is not the Zone switch of the account area.

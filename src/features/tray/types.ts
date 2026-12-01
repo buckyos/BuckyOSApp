@@ -6,7 +6,8 @@ export type ServiceStatus =
     | "needs_setup"
     | "starting"
     | "stopping"
-    | "refreshing";
+    | "refreshing"
+    | "maintenance";
 
 /**
  * How node_daemon is being run on this device. Mirrors
@@ -25,6 +26,7 @@ export interface TrayLabels {
     status_starting: string;
     status_stopping: string;
     status_refreshing: string;
+    status_maintenance: string;
     deployment_dev: string;
     deployment_installed: string;
     deployment_unknown: string;

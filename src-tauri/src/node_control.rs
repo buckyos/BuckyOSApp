@@ -5,10 +5,10 @@
 // VENDORED FILE — keep unrelated upstream code unchanged.
 //
 // Source: buckyos.git src/kernel/buckyos-api/src/node_control.rs
-// Base commit: 5af93e6e6 ("opendan can load agent without paios") plus the
-// macOS Desktop Runtime change (BuckyOS Runtime.app + user LaunchAgent,
-// notepads/macos-desktop-install-runtime-todo.md)
-// Vendored at: 2026-10-25
+// Base commit: d4e718881 (fix #759, container removal already in progress)
+// plus K2 of notepads/buckyos-app-backup-restore-todo.md (Windows stop
+// disables the keepalive task instead of deleting it; start enables it)
+// Vendored at: 2026-11-30
 //
 // Why vendored: pulling the whole `buckyos-api` crate would drag in the
 // 30+ member buckyos workspace (kRPC, rbac, ndn-lib, openssl, rusqlite,
@@ -125,6 +125,7 @@
 //     `LimitLoadToSessionType=Aqua`，参数 `--enable_active --desktop_daemon`，
 //     env 为 `BUCKYOS_ROOT`、绑定用户 `HOME`、服务 PATH，日志写 `logs/node_daemon/launchd.*.log`。
 //     `RunAtLoad`/`KeepAlive`/`AbandonProcessGroup` 为 true，`ExitTimeOut=30` 留给 Executor 有界退出。
+//   - register：新绑定时开启登录自启；同一用户再次 register（start.py、覆盖安装）保留原偏好。
 //   - 登录自启偏好 = LaunchAgents 目录里有没有这份 plist；关闭自启后手动启动从
 //     `local/node_daemon/com.buckyos.runtime.plist` bootstrap。node_control 从不 `launchctl disable`，
 //     看到 disabled 只可能来自用户/系统设置（Login Items），如实报告，不反复 enable。
@@ -153,6 +154,9 @@
 //   - root 记录在 `HKCU\Environment\BUCKYOS_ROOT`、`HKCU\Software\BuckyOS\InstallDir`、
 //     `HKCU\Software\BuckyOS\BuckyOSUserDir` 和 `HKCU\Software\BuckyOS\InstDir_buckyos`。
 //   - 安装/卸载会删除计划任务、删除 Run 启动项。
+//   - node_control 停服只停用计划任务（`schtasks /Change /DISABLE`），Run 启动项保留：
+//     它只在登录时启动，与 macOS `bootout` 后登录项仍在一致；start 先 `/ENABLE` 再 `/Run`，
+//     开机自启因此不会因为一次停服而丢失。停用的任务 `/Query` 仍查得到，检测仍是 ScheduledLauncher。
 //   - 如果能解析旧 root，优先执行 `<root>\bin\stop.ps1`；否则 fallback 到
 //     `taskkill /F /IM node_daemon.exe`。
 //
@@ -181,8 +185,8 @@
 //   升级/卸载仍需要显式黑盒进程/容器检查兜底。
 // - Linux systemd 若使用默认 control-group kill 语义，可能与“controller crash 不杀 run item”
 //   目标冲突；node_control 的 host_control check 应报告 unit policy 是否满足该目标。
-// - Windows ScheduledLauncher 会周期性拉起 node_daemon；黑盒停止前必须先删除计划任务和 Run 启动项，
-//   否则进程可能在 1 分钟窗口内被重新拉起。
+// - Windows ScheduledLauncher 会周期性拉起 node_daemon；黑盒停止前必须先停用计划任务，
+//   否则进程可能在 1 分钟窗口内被重新拉起。Run 启动项只在登录时生效，停服时保留。
 //
 // =============================================================================
 // 3. 共享模型
@@ -342,7 +346,7 @@
 //    - 优先使用进程环境变量 `BUCKYOS_ROOT`。
 //    - macOS 其次读当前用户 LaunchAgent plist 里的 `BUCKYOS_ROOT`（自定义根）。
 //    - macOS/Linux 默认 `/opt/buckyos`。
-//    - Windows 依次 fallback 到 `%APPDATA%\buckyos`、`%USERPROFILE%\buckyos`、`C:\buckyos`。
+//    - Windows 默认 `C:\buckyos`。
 // 2. 检查 `$BUCKYOS_ROOT/etc/node_identity.json` 判断 activated / activation pending。
 // 3. 如果未激活：
 //    - 检查 node_daemon 进程。
@@ -461,8 +465,8 @@
 // - Windows ScheduledLauncher:
 //   - 校验 root、`scripts/node_daemon_loader.vbs`、`scripts/node_daemon_loader.ps1` 和
 //     `bin/node-daemon/node_daemon.exe`。
-//   - 如果计划任务不存在，创建 `BuckyOSNodeDaemonKeepAlive`，`/SC MINUTE /MO 1`。
-//   - 写入 Run 启动项 `BuckyOSDaemon`。
+//   - 计划任务 `BuckyOSNodeDaemonKeepAlive` 与 Run 启动项 `BuckyOSDaemon` 由安装包注册；
+//     停服只停用任务，所以先 `schtasks /Change /TN BuckyOSNodeDaemonKeepAlive /ENABLE`。
 //   - 立即 `schtasks /Run /TN BuckyOSNodeDaemonKeepAlive`，不用等下一分钟。
 //   - 等待 node_daemon 进程和 3182/3180。
 //
@@ -543,7 +547,8 @@
 //    - macOS: `launchctl bootout gui/<uid>/com.buckyos.runtime`；旧版残留的
 //      `system/buckyos.service` 也一并 bootout。
 //    - Linux: `systemctl stop buckyos.service`。
-//    - Windows: 删除 `BuckyOSNodeDaemonKeepAlive` 计划任务和 `BuckyOSDaemon` Run 启动项。
+//    - Windows: 停用 `BuckyOSNodeDaemonKeepAlive` 计划任务（`schtasks /Change /DISABLE`）；
+//      `BuckyOSDaemon` Run 启动项保留（只在登录时启动，同 macOS 登录项），下次 start 再 `/ENABLE`。
 // 3. 如果 node_daemon 控制面可达，先请求 graceful stop local runtime。
 // 4. 等待默认 30 秒。
 // 5. 如果仍有相关进程、端口或容器残留，执行 BlackboxForce。
@@ -1188,19 +1193,7 @@ pub fn resolve_buckyos_root() -> PathBuf {
         }
     }
     match NodePlatform::current() {
-        NodePlatform::Windows => {
-            if let Ok(appdata) = std::env::var("APPDATA") {
-                if !appdata.is_empty() {
-                    return PathBuf::from(appdata).join("buckyos");
-                }
-            }
-            if let Ok(profile) = std::env::var("USERPROFILE") {
-                if !profile.is_empty() {
-                    return PathBuf::from(profile).join("buckyos");
-                }
-            }
-            PathBuf::from("C:\\buckyos")
-        }
+        NodePlatform::Windows => PathBuf::from(r"C:\buckyos"),
         _ => PathBuf::from("/opt/buckyos"),
     }
 }
@@ -1711,15 +1704,18 @@ fn path_owner(_path: &Path) -> Option<u32> {
     None
 }
 
-/// Bind a root to one OS user and install its login LaunchAgent (autostart
-/// on). Run as root by the installer, or by that user for a root it already
-/// owns (development). Does not start the Runtime.
+/// Bind a root to one OS user and install its login LaunchAgent. A new
+/// binding turns login autostart on; registering the same user again
+/// (start.py, a package upgrade) keeps that user's autostart preference.
+/// Run as root by the installer, or by that user for a root it already owns
+/// (development). Does not start the Runtime.
 pub fn macos_register_runtime(buckyos_root: &Path, user: &str) -> Result<Vec<String>, String> {
     let target = lookup_os_user(user).ok_or_else(|| format!("unknown OS user: {}", user))?;
     if target.uid == 0 {
         return Err("the Desktop Runtime cannot be bound to root".into());
     }
-    if let Some(existing) = read_desktop_binding(buckyos_root) {
+    let previous = read_desktop_binding(buckyos_root);
+    if let Some(existing) = previous.as_ref() {
         if existing.uid != target.uid {
             return Err(format!(
                 "{} is already bound to OS user {} (uid {}); unregister it first",
@@ -1780,12 +1776,12 @@ pub fn macos_register_runtime(buckyos_root: &Path, user: &str) -> Result<Vec<Str
         binding.uid,
         binding.home.display()
     ));
-    write_macos_launch_agent(
-        buckyos_root,
-        &binding,
-        &macos_launch_agent_plist_path(&binding.home),
-        &mut actions,
-    )?;
+    let installed = macos_launch_agent_plist_path(&binding.home);
+    if previous.is_none() || installed.is_file() {
+        write_macos_launch_agent(buckyos_root, &binding, &installed, &mut actions)?;
+    } else {
+        actions.push("login autostart stays off".into());
+    }
     Ok(actions)
 }
 
@@ -3148,6 +3144,7 @@ fn start_via_scheduled_task(
         .scheduled_task_name
         .clone()
         .unwrap_or_else(|| "BuckyOSNodeDaemonKeepAlive".to_string());
+    run_must("schtasks", &["/Change", "/TN", &task, "/ENABLE"], actions)?;
     run_must("schtasks", &["/Run", "/TN", &task], actions)?;
     Ok(())
 }
@@ -3303,21 +3300,7 @@ fn stop_host_service(host: &NodeHostControlState, report: &mut NodeStopReport) {
             if let Some(task) = &host.scheduled_task_name {
                 run_quiet(
                     "schtasks",
-                    &["/Delete", "/TN", task, "/F"],
-                    &mut report.host_service_actions,
-                );
-            }
-            // Run key
-            if let Some(run_key) = &host.run_key_name {
-                run_quiet(
-                    "reg",
-                    &[
-                        "delete",
-                        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                        "/V",
-                        run_key,
-                        "/F",
-                    ],
+                    &["/Change", "/TN", task, "/DISABLE"],
                     &mut report.host_service_actions,
                 );
             }
@@ -3437,6 +3420,7 @@ fn blackbox_stop(req: &NodeStopRequest, host: &NodeHostControlState, report: &mu
             }
         }
 
+        let mut refused = Vec::new();
         for target in targets {
             let mut command = Command::new("docker");
             command.args(["rm", "-f", &target]);
@@ -3445,15 +3429,18 @@ fn blackbox_stop(req: &NodeStopRequest, host: &NodeHostControlState, report: &mu
                 Ok(out) if out.status.success() => {
                     report.stopped_containers.push(target);
                 }
-                Ok(out) => report.actions.push(format!(
-                    "docker rm -f {} failed: {}",
+                Ok(out) => refused.push((
                     target,
-                    String::from_utf8_lossy(&out.stderr).trim()
+                    String::from_utf8_lossy(&out.stderr).trim().to_string(),
                 )),
                 Err(e) => report
                     .actions
                     .push(format!("docker rm -f {} error: {}", target, e)),
             }
+        }
+        if !refused.is_empty() {
+            let states = wait_while_docker_removes(&refused);
+            record_refused_removals(refused, states.as_ref(), report);
         }
     }
 
@@ -3463,6 +3450,86 @@ fn blackbox_stop(req: &NodeStopRequest, host: &NodeHostControlState, report: &mu
             let _ = kill_process_by_name(alias);
         }
         let _ = host; // suppress unused on some configs
+    }
+}
+
+/// Docker refuses `rm -f` on a container it is already removing (a `--rm`
+/// worker whose program exited once the services were killed, or another rm):
+/// how long that removal may take before it counts as a failure.
+const CONTAINER_REMOVAL_WAIT: Duration = Duration::from_secs(30);
+
+/// States of all containers once Docker is no longer removing any refused
+/// target, or once `CONTAINER_REMOVAL_WAIT` is up; None when docker cannot
+/// list them.
+fn wait_while_docker_removes(refused: &[(String, String)]) -> Option<BTreeMap<String, String>> {
+    let deadline = std::time::Instant::now() + CONTAINER_REMOVAL_WAIT;
+    loop {
+        let raw = run_capture(
+            "docker",
+            &["ps", "-a", "--format", "{{.ID}} {{.Names}} {{.State}}"],
+        )?;
+        let states = parse_container_states(&raw);
+        let removing = refused
+            .iter()
+            .any(|(target, _)| states.get(target).map(String::as_str) == Some("removing"));
+        if !removing || std::time::Instant::now() >= deadline {
+            return Some(states);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// `docker ps -a --format '{{.ID}} {{.Names}} {{.State}}'` keyed by short ID
+/// and by each name, since a target is either.
+fn parse_container_states(raw: &str) -> BTreeMap<String, String> {
+    let mut states = BTreeMap::new();
+    for line in raw.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let [id, names, rest @ ..] = fields.as_slice() else {
+            continue;
+        };
+        let state = rest.first().copied().unwrap_or("unknown").to_string();
+        for name in names.split(',') {
+            states.insert(name.to_string(), state.clone());
+        }
+        states.insert(id.to_string(), state);
+    }
+    states
+}
+
+/// Settles the targets `docker rm -f` refused by what is left of them, not
+/// by its exit code: one that is gone was removed (by Docker, already busy
+/// removing it).
+fn record_refused_removals(
+    refused: Vec<(String, String)>,
+    states: Option<&BTreeMap<String, String>>,
+    report: &mut NodeStopReport,
+) {
+    for (target, stderr) in refused {
+        let Some(states) = states else {
+            report
+                .actions
+                .push(format!("docker rm -f {} failed: {}", target, stderr));
+            continue;
+        };
+        match states.get(&target).map(String::as_str) {
+            None => {
+                report
+                    .actions
+                    .push(format!("docker was already removing {}", target));
+                report.stopped_containers.push(target);
+            }
+            Some("removing") => report.actions.push(format!(
+                "docker rm -f {} failed: {}; still being removed after {}s",
+                target,
+                stderr,
+                CONTAINER_REMOVAL_WAIT.as_secs()
+            )),
+            Some(state) => report.actions.push(format!(
+                "docker rm -f {} failed: {} (container is {})",
+                target, stderr, state
+            )),
+        }
     }
 }
 
@@ -3519,7 +3586,6 @@ pub fn kill_process_by_name(name: &str) -> Result<bool, String> {
         Ok(out.status.success())
     }
 }
-
 
 // -----------------------------------------------------------------------------
 // Local adaptation: process_util console helpers (see header)
@@ -3600,6 +3666,63 @@ mod tests {
             .wait()
             .expect("wait for console probe");
         assert!(status.success(), "console probe failed: {status}");
+    }
+
+    #[test]
+    fn container_states_are_keyed_by_id_and_every_name() {
+        let states = parse_container_states(
+            "aaa111 buckyos-app-one running\nbbb222 buckyos-app-two,alias removing\n\nccc333\nddd444 bare\n",
+        );
+        assert_eq!(states["aaa111"], "running");
+        assert_eq!(states["buckyos-app-one"], "running");
+        assert_eq!(states["bbb222"], "removing");
+        assert_eq!(states["alias"], "removing");
+        assert_eq!(states.get("ccc333"), None);
+        assert_eq!(states["ddd444"], "unknown");
+    }
+
+    #[test]
+    fn refused_removals_are_settled_by_what_is_left() {
+        let refused = |targets: &[&str]| {
+            targets
+                .iter()
+                .map(|target| {
+                    (
+                        target.to_string(),
+                        format!("removal of container {target} is already in progress"),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let states = parse_container_states(
+            "bbb222 buckyos-app-two removing\nccc333 buckyos-app-three dead\n",
+        );
+        let mut report = NodeStopReport::default();
+        record_refused_removals(
+            refused(&["aaa111", "buckyos-app-two", "ccc333"]),
+            Some(&states),
+            &mut report,
+        );
+        assert_eq!(report.stopped_containers, ["aaa111"]);
+        assert_eq!(report.actions[0], "docker was already removing aaa111");
+        assert!(
+            report.actions[1].ends_with("still being removed after 30s"),
+            "{}",
+            report.actions[1]
+        );
+        assert!(
+            report.actions[2].ends_with("(container is dead)"),
+            "{}",
+            report.actions[2]
+        );
+
+        let mut report = NodeStopReport::default();
+        record_refused_removals(refused(&["aaa111"]), None, &mut report);
+        assert!(report.stopped_containers.is_empty());
+        assert_eq!(
+            report.actions,
+            ["docker rm -f aaa111 failed: removal of container aaa111 is already in progress"]
+        );
     }
 
     #[test]

@@ -45,6 +45,8 @@ mod lifecycle;
 mod name_resolution;
 mod network;
 #[cfg(desktop)]
+mod node_backup;
+#[cfg(desktop)]
 mod node_control;
 mod notify;
 mod route;
@@ -166,7 +168,9 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
         ))
-        .manage(tray::TrayState::new());
+        .plugin(tauri_plugin_dialog::init())
+        .manage(tray::TrayState::new())
+        .manage(node_backup::NodeBackup::default());
 
     #[cfg(mobile)]
     let builder = builder.plugin(content::mobile::plugin());
@@ -268,6 +272,14 @@ pub fn run() {
         tray::tray_popover_hover,
         tray::tray_popover_close,
         tray::tray_popover_open,
+        node_backup::node_backup_status,
+        node_backup::node_backup_plan_export,
+        node_backup::node_backup_export,
+        node_backup::node_backup_inspect,
+        node_backup::node_backup_import,
+        node_backup::node_backup_reset,
+        node_backup::node_backup_verify,
+        node_backup::node_backup_cancel,
     ]);
     #[cfg(desktop)]
     let builder = builder.invoke_handler(move |invoke| {

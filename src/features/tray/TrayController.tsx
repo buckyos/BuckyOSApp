@@ -44,6 +44,7 @@ function buildLabels(t: T): TrayLabels {
         status_starting: t("tray.status.starting"),
         status_stopping: t("tray.status.stopping"),
         status_refreshing: t("tray.status.refreshing"),
+        status_maintenance: t("tray.status.maintenance"),
         deployment_dev: t("tray.deployment.dev"),
         deployment_installed: t("tray.deployment.installed"),
         deployment_unknown: t("tray.deployment.unknown"),

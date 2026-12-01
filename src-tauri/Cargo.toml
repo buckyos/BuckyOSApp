@@ -96,6 +96,8 @@ webpki-roots = "1"
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "=2.4.3"
 tauri-plugin-autostart = "=2.5.1"
+# Choosing the folder of a backup of the local BuckyOS (node_backup/). Later 2.7.x want @tauri-apps/api 2.11.
+tauri-plugin-dialog = "=2.7.0"
 
 # The system keychain (zone/secret.rs).
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -2,12 +2,15 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { Laptop, RefreshCw } from "lucide-react";
 import { Button, IconButton } from "../../components/ui/Button";
-import { Spinner } from "../../components/ui/States";
+import { Notice, Spinner } from "../../components/ui/States";
 import { useI18n } from "../../i18n";
 import { isMobileShell } from "../../utils/platform";
 import { useActivation } from "../devices/ActivationContext";
 import { RemoteDeviceDialog } from "../devices/RemoteDeviceDialog";
 import { activationUrl, deviceTitle, probeThisDevice, type DeviceRecord } from "../devices/scan";
+import { refreshStatus, useNodeBackup } from "../nodeBackup/session";
+import { statusView, unfinished } from "../nodeBackup/view";
+import { NODE_BACKUP_PATH } from "../nodeBackup/Watcher";
 import "./home.css";
 
 /** Home of an account without any Zone: activate a device, or sign in to a Zone that is already there. */
@@ -18,6 +21,8 @@ export const FirstZone: React.FC = () => {
     const [remote, setRemote] = React.useState(false);
     const desktop = !isMobileShell();
     const [device, setDevice] = React.useState<DeviceRecord | null | undefined>(undefined);
+    // A restore or reset left unfinished: the node is not activated but holds half of something.
+    const left = unfinished(statusView(useNodeBackup().status).pending);
 
     const look = React.useCallback(() => {
         if (!desktop) return () => undefined;
@@ -26,6 +31,7 @@ export const FirstZone: React.FC = () => {
         void probeThisDevice().then((found) => {
             if (!stopped) setDevice(found);
         });
+        void refreshStatus().catch(() => undefined);
         return () => {
             stopped = true;
         };
@@ -56,7 +62,7 @@ export const FirstZone: React.FC = () => {
                         {device === undefined ? (
                             <Spinner />
                         ) : device ? (
-                            <Button size="sm" variant="primary" onClick={() => activate(device)}>
+                            <Button size="sm" variant="primary" onClick={() => activate(device)} disabled={left !== null}>
                                 {t("start.activate")}
                             </Button>
                         ) : (
@@ -65,6 +71,23 @@ export const FirstZone: React.FC = () => {
                             </IconButton>
                         )}
                     </div>
+                ) : null}
+                {desktop && left ? (
+                    <Notice
+                        tone="warn"
+                        testId="first-zone-unfinished"
+                        action={
+                            <Button size="sm" onClick={() => navigate(NODE_BACKUP_PATH, { state: { open: left } })}>
+                                {t("node_backup.pending.go")}
+                            </Button>
+                        }
+                    >
+                        {t(`node_backup.pending.${left}`)}
+                    </Notice>
+                ) : desktop && device ? (
+                    <Button variant="ghost" onClick={() => navigate(NODE_BACKUP_PATH, { state: { open: "restore" } })} data-testid="first-zone-restore">
+                        {t("node_backup.restore.from_backup")}
+                    </Button>
                 ) : null}
                 <div className="start-actions">
                     <Button variant={desktop ? "secondary" : "primary"} onClick={() => navigate("/main/home/ood-scan")}>

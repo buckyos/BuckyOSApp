@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop-only parts of the main window.",
+  "description": "Desktop-only parts of the main window: login autostart, and backing up and restoring the BuckyOS of this computer.",
   "platforms": [
     "windows",
     "macOS",
@@ -11,6 +11,15 @@
     "main"
   ],
   "permissions": [
-    "autostart:default"
+    "autostart:default",
+    "dialog:allow-open",
+    "allow-node-backup-status",
+    "allow-node-backup-plan-export",
+    "allow-node-backup-export",
+    "allow-node-backup-inspect",
+    "allow-node-backup-import",
+    "allow-node-backup-reset",
+    "allow-node-backup-verify",
+    "allow-node-backup-cancel"
   ]
 }

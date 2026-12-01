@@ -95,6 +95,9 @@ pub enum ServiceStatus {
     Starting,
     Stopping,
     Refreshing,
+    /// The client backs up, restores or resets the local BuckyOS (node_backup): nothing else
+    /// starts or stops it meanwhile.
+    Maintenance,
 }
 
 /// How node_daemon is being run on this device.
@@ -133,6 +136,7 @@ pub struct TrayLabels {
     pub status_starting: String,
     pub status_stopping: String,
     pub status_refreshing: String,
+    pub status_maintenance: String,
     /// Suffix indicating how node_daemon is hosted on this device.
     pub deployment_dev: String,
     pub deployment_installed: String,
@@ -166,6 +170,8 @@ pub struct TrayStateSnapshot {
 
 pub struct TrayState {
     enabled: AtomicBool,
+    /// Set by the client for as long as it backs up, restores or resets the local BuckyOS.
+    maintenance: AtomicBool,
     inner: Mutex<TrayInner>,
     unread: AtomicU64,
     urgent: AtomicBool,
@@ -234,6 +240,7 @@ impl TrayState {
     pub fn new() -> Self {
         Self {
             enabled: AtomicBool::new(false),
+            maintenance: AtomicBool::new(false),
             inner: Mutex::new(TrayInner {
                 status: ServiceStatus::Stopped,
                 deployment: DeploymentMode::Unknown,
@@ -515,7 +522,7 @@ enum StatusMark {
 fn status_mark(status: ServiceStatus) -> StatusMark {
     match status {
         ServiceStatus::Error => StatusMark::Warning,
-        ServiceStatus::NotActivated | ServiceStatus::NeedsSetup => StatusMark::Pending,
+        ServiceStatus::NotActivated | ServiceStatus::NeedsSetup | ServiceStatus::Maintenance => StatusMark::Pending,
         ServiceStatus::Running
         | ServiceStatus::Stopped
         | ServiceStatus::Starting
@@ -1046,6 +1053,7 @@ fn status_text(labels: &TrayLabels, status: ServiceStatus, deployment: Deploymen
         ServiceStatus::Starting => &labels.status_starting,
         ServiceStatus::Stopping => &labels.status_stopping,
         ServiceStatus::Refreshing => &labels.status_refreshing,
+        ServiceStatus::Maintenance => &labels.status_maintenance,
     };
     let base = or_default(base, "BuckyOS status");
 
@@ -1077,13 +1085,47 @@ fn can_restart(status: ServiceStatus) -> bool {
     matches!(status, ServiceStatus::Running | ServiceStatus::Error)
 }
 fn can_refresh(status: ServiceStatus) -> bool {
-    !matches!(status, ServiceStatus::Starting | ServiceStatus::Stopping | ServiceStatus::Refreshing)
+    !matches!(
+        status,
+        ServiceStatus::Starting | ServiceStatus::Stopping | ServiceStatus::Refreshing | ServiceStatus::Maintenance
+    )
 }
 fn can_setup(status: ServiceStatus) -> bool {
     status == ServiceStatus::NeedsSetup
 }
 fn can_request_permissions(status: ServiceStatus) -> bool {
     matches!(status, ServiceStatus::Running | ServiceStatus::Error | ServiceStatus::NotActivated)
+}
+
+/// What the tray shows: during maintenance that, whatever a probe found.
+fn shown_status(maintenance: bool, probed: ServiceStatus) -> ServiceStatus {
+    if maintenance {
+        ServiceStatus::Maintenance
+    } else {
+        probed
+    }
+}
+
+/// The client backs up, restores or resets the local BuckyOS: the tray says so and does not start
+/// or stop it. Afterwards it shows what the service really does.
+pub fn set_maintenance(app: &AppHandle, on: bool) {
+    app.state::<TrayState>().maintenance.store(on, Ordering::Release);
+    if on {
+        apply_state(app, ServiceStatus::Maintenance, None);
+    } else {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            apply_state(&app, ServiceStatus::Refreshing, None);
+            settle_after_action(&app, ServiceStatus::Refreshing).await;
+        });
+    }
+}
+
+fn refuse_during_maintenance(app: &AppHandle) -> CommandResult<()> {
+    if app.state::<TrayState>().maintenance.load(Ordering::Acquire) {
+        return Err(CommandErrors::Unsupported("node_maintenance".into()));
+    }
+    Ok(())
 }
 
 // ---------- node_control glue ----------
@@ -1200,7 +1242,7 @@ fn apply_state(
     let state = app.state::<TrayState>();
     {
         let mut guard = state.inner.lock().expect("tray state poisoned");
-        guard.status = status;
+        guard.status = shown_status(state.maintenance.load(Ordering::Acquire), status);
         if let Some((form, autostart)) = probed {
             guard.deployment = form;
             guard.autostart = autostart;
@@ -1271,6 +1313,7 @@ pub fn tray_get_state(app: AppHandle) -> CommandResult<TrayStateSnapshot> {
 
 #[tauri::command]
 pub async fn tray_start_service(app: AppHandle) -> CommandResult<TrayStateSnapshot> {
+    refuse_during_maintenance(&app)?;
     apply_state(&app, ServiceStatus::Starting, None);
     if let Err(err) = run_node_start().await {
         log::error!("[tray] node_start failed: {err}");
@@ -1283,6 +1326,7 @@ pub async fn tray_start_service(app: AppHandle) -> CommandResult<TrayStateSnapsh
 
 #[tauri::command]
 pub async fn tray_stop_service(app: AppHandle) -> CommandResult<TrayStateSnapshot> {
+    refuse_during_maintenance(&app)?;
     apply_state(&app, ServiceStatus::Stopping, None);
     if let Err(err) = run_node_stop().await {
         log::error!("[tray] node_stop failed: {err}");
@@ -1295,6 +1339,7 @@ pub async fn tray_stop_service(app: AppHandle) -> CommandResult<TrayStateSnapsho
 
 #[tauri::command]
 pub async fn tray_restart_service(app: AppHandle) -> CommandResult<TrayStateSnapshot> {
+    refuse_during_maintenance(&app)?;
     apply_state(&app, ServiceStatus::Stopping, None);
     if let Err(err) = run_node_stop().await {
         log::error!("[tray] node_stop (restart) failed: {err}");
@@ -1453,6 +1498,29 @@ mod tests {
             assert_eq!(tray_icon(status, true, true).unwrap().rgba(), icon.rgba());
         }
         assert_ne!(tray_icon(ServiceStatus::NeedsSetup, true, true).unwrap().rgba(), icon.rgba());
+        assert_eq!(
+            tray_icon(ServiceStatus::Maintenance, true, true).unwrap().rgba(),
+            tray_icon(ServiceStatus::NeedsSetup, true, true).unwrap().rgba()
+        );
+    }
+
+    #[test]
+    fn maintenance_holds_the_status_and_the_service_actions() {
+        assert!(!can_start(ServiceStatus::Maintenance));
+        assert!(!can_stop(ServiceStatus::Maintenance));
+        assert!(!can_restart(ServiceStatus::Maintenance));
+        assert!(!can_refresh(ServiceStatus::Maintenance));
+        // a probe in between does not end it
+        for probed in [ServiceStatus::Running, ServiceStatus::Stopped, ServiceStatus::Error, ServiceStatus::Refreshing] {
+            assert_eq!(shown_status(true, probed), ServiceStatus::Maintenance);
+            assert_eq!(shown_status(false, probed), probed);
+        }
+        let labels = TrayLabels { status_maintenance: "Maintenance".into(), ..Default::default() };
+        assert_eq!(status_text(&labels, ServiceStatus::Maintenance, DeploymentMode::Unknown), "Maintenance");
+        assert_eq!(
+            serde_json::to_value(ServiceStatus::Maintenance).unwrap(),
+            serde_json::json!("maintenance")
+        );
     }
 
     fn pixel(image: &Image, x: u32, y: u32) -> Vec<u8> {

@@ -14,8 +14,13 @@ pub const QUIT_EVENT: &str = "app://quit-request";
 const QUIT_ANSWER: Duration = Duration::from_secs(5);
 static QUIT_TURN: AtomicU64 = AtomicU64::new(0);
 
+/// App windows to ask, or a backup, restore or reset of the local BuckyOS going on.
+fn must_ask<R: Runtime>(app: &AppHandle<R>) -> bool {
+    crate::content::windows::open_views(app) || crate::node_backup::maintaining(app)
+}
+
 pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
-    if !crate::content::windows::open_views(app) {
+    if !must_ask(app) {
         app.exit(0);
         return;
     }
@@ -70,7 +75,7 @@ pub fn main_close_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
         }
         return true;
     }
-    if crate::content::windows::open_views(app) {
+    if must_ask(app) {
         request_quit(app);
         return true;
     }
@@ -107,7 +112,7 @@ pub fn ask_before_terminating(app: &AppHandle<tauri::Wry>) {
             }
         }
         match APP.get() {
-            Some(app) if crate::content::windows::open_views(app) => {
+            Some(app) if must_ask(app) => {
                 request_quit(app);
                 CANCEL
             }

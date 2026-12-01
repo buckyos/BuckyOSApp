@@ -1,6 +1,7 @@
 import React from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useDidContext } from "../features/did/DidContext";
+import { NodeBackupWatcher } from "../features/nodeBackup/Watcher";
 import { useZones } from "../features/zone/ZoneContext";
 import Home from "../pages/main/Home";
 import { isMobileShell } from "../utils/platform";
@@ -21,6 +22,7 @@ const ZoneDetail = React.lazy(() => import("../pages/main/ZoneDetail"));
 const AddZone = React.lazy(() => import("../pages/main/AddZone"));
 const IdentityList = React.lazy(() => import("../pages/main/IdentityList"));
 const BackupIdentity = React.lazy(() => import("../pages/main/BackupIdentity"));
+const NodeBackup = React.lazy(() => import("../pages/main/NodeBackup"));
 const ScanDevice = React.lazy(() => import("../pages/main/ScanDevice"));
 const AboutApp = React.lazy(() => import("../pages/main/AboutApp"));
 
@@ -78,11 +80,13 @@ const MainRoutes: React.FC = () => {
                         <Route path="/setting/zones/:zone" element={<ZoneDetail />} />
                         <Route path="/setting/identities" element={<IdentityList />} />
                         <Route path="/setting/backup" element={<BackupIdentity />} />
+                        {phone ? null : <Route path="/setting/node-backup" element={<NodeBackup />} />}
                         <Route path="/setting/about" element={<AboutApp />} />
                         <Route path="*" element={<Navigate to="/main/home" replace />} />
                     </Routes>
                 </React.Suspense>
             </div>
+            {phone ? null : <NodeBackupWatcher />}
             {phone ? (
                 PHONE_TABS.has(path) ? (
                     <React.Suspense fallback={null}>

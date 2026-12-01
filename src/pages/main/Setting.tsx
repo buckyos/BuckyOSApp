@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { AppWindow, HardDrive, Info, Monitor, Power, Settings2, ShieldCheck, Trash2, Users } from "lucide-react";
+import { AppWindow, Archive, HardDrive, Info, Monitor, Power, Settings2, ShieldCheck, Trash2, Users } from "lucide-react";
 import { PageHeader } from "../../app/PageHeader";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { Segmented, Select, Switch } from "../../components/ui/Field";
@@ -139,6 +139,7 @@ const Setting: React.FC = () => {
 /** What the client does on this computer by itself. */
 const StartupSection: React.FC = () => {
     const { t } = useI18n();
+    const navigate = useNavigate();
     const [trayEnabled, setTrayEnabled] = useTrayEnabledPreference();
     const [autostart, setAutostartShown] = React.useState<boolean | null>(null);
 
@@ -184,6 +185,13 @@ const StartupSection: React.FC = () => {
                     icon={<AppWindow {...icon} />}
                     title={t("settings.tray_enable")}
                     end={<Switch label={t("settings.tray_enable")} checked={trayEnabled} testId="tray-enabled" onChange={setTrayEnabled} />}
+                />
+                <Row
+                    icon={<Archive {...icon} />}
+                    title={t("node_backup.title")}
+                    sub={t("node_backup.settings_sub")}
+                    onClick={() => navigate("/main/setting/node-backup")}
+                    testId="node-backup-entry"
                 />
             </Card>
         </Section>
