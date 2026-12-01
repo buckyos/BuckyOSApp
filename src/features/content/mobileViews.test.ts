@@ -91,14 +91,14 @@ describe("overlays", () => {
         first();
         expect(calls.map(([, args]) => (args as { overlay: { modal: boolean } }).overlay.modal)).toEqual([true]);
         second();
-        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [] } }]);
+        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [], glass: [], seq: expect.any(Number) } }]);
     });
 
     it("keeps parts of the place", () => {
         const overlays = new Overlays();
         let at = rect(10.26, 0, 100, 48);
         const release = overlays.block({ getBoundingClientRect: () => at as DOMRect });
-        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [rect(10.5, 0, 100, 48)] } }]);
+        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [rect(10.5, 0, 100, 48)], glass: [], seq: expect.any(Number) } }]);
         overlays.update();
         expect(calls.length).toBe(1);
         at = rect(10, 20, 100, 48);
@@ -109,6 +109,25 @@ describe("overlays", () => {
         expect(calls.length).toBe(3);
         overlays.block(element(rect(0, 0, 1, 1)));
         expect(calls.length).toBe(4);
+    });
+
+    it("puts glass under the floating parts that show", () => {
+        const overlays = new Overlays();
+        let at = rect(12, 62, 80, 40);
+        const lead = overlays.glass({ getBoundingClientRect: () => at as DOMRect }, "lead");
+        const away = overlays.glass(element(rect(0, 0, 0, 0)), "second");
+        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [], glass: [{ id: "lead", ...rect(12, 62, 80, 40), radius: 0 }], seq: expect.any(Number) } }]);
+        at = rect(12, 70, 80, 40);
+        overlays.update();
+        expect((calls.at(-1)?.[1] as { overlay: { glass: Array<{ y: number }> } }).overlay.glass[0].y).toBe(70);
+        away();
+        lead();
+        lead();
+        // Numbered in the order they were sent: the native side keeps the newest.
+        const seqs = calls.map(([, args]) => (args as { overlay: { seq: number } }).overlay.seq);
+        expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+        expect(new Set(seqs).size).toBe(seqs.length);
+        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [], glass: [], seq: expect.any(Number) } }]);
     });
 });
 

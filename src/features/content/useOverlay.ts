@@ -1,5 +1,5 @@
 import React from "react";
-import { isMobileShell } from "../../utils/platform";
+import { isIosShell, isMobileShell } from "../../utils/platform";
 import { backStack, overlays } from "./mobileViews";
 
 /** The phone's back button while `active`; `handler` answers whether it did something (no answer: it did). */
@@ -47,6 +47,37 @@ export function useBlock(ref: React.RefObject<Element | null>, active = true): v
         () => () => {
             blocked.current?.release();
             blocked.current = null;
+        },
+        []
+    );
+}
+
+/** Glass under an element over a content view (iOS draws it natively: a CSS blur cannot see the view below).
+ * `id` names the part; the element is the ref's after each render, as with `useBlock`. */
+export function useGlass(ref: React.RefObject<Element | null>, id: string, active = true): void {
+    const glass = React.useRef<{ element: Element; id: string; release: () => void } | null>(null);
+    React.useEffect(() => {
+        const element = active && isIosShell() ? ref.current : null;
+        if (glass.current?.element === element && glass.current?.id === id) return;
+        glass.current?.release();
+        glass.current = null;
+        if (!element) return;
+        const release = overlays.glass(element, id);
+        const observer = new ResizeObserver(() => overlays.update());
+        observer.observe(element);
+        glass.current = {
+            element,
+            id,
+            release: () => {
+                observer.disconnect();
+                release();
+            },
+        };
+    });
+    React.useEffect(
+        () => () => {
+            glass.current?.release();
+            glass.current = null;
         },
         []
     );

@@ -243,6 +243,8 @@ final class Client: NSObject {
     shown.flatMap { views[$0] }?.hide()
     shown = nil
     container?.mainHost.pass = nil
+    // The glass is that of a row over a content view: with none showing it shows nothing.
+    container?.glassHost.isHidden = true
   }
 
   func show(_ invoke: Invoke) {
@@ -257,6 +259,7 @@ final class Client: NSObject {
         view.show(in: container.contentHost)
       }
       container.mainHost.pass = self.stage
+      container.glassHost.isHidden = false
       self.place()
     } else {
       self.conceal()
@@ -264,10 +267,24 @@ final class Client: NSObject {
     invoke.resolve()
   }
 
+  /// The number of the overlay last applied: the calls are not kept in order, and an older one would undo it.
+  private var overlaySeq: Double = 0
+
   func overlay(_ invoke: Invoke) {
     let args = arguments(invoke)
+    let seq = (args["seq"] as? NSNumber)?.doubleValue ?? 0
+    if seq < overlaySeq {
+      invoke.resolve()
+      return
+    }
+    overlaySeq = seq
     let blocks = (args["blocks"] as? [Any] ?? []).map { rect($0) }
-    self.container?.overlay(modal: args["modal"] as? Bool ?? false, blocks: blocks)
+    let glass = (args["glass"] as? [[String: Any]] ?? []).map { shape in
+      GlassShape(
+        id: shape["id"] as? String ?? "", frame: rect(shape),
+        radius: CGFloat((shape["radius"] as? NSNumber)?.doubleValue ?? 0))
+    }
+    self.container?.overlay(modal: args["modal"] as? Bool ?? false, blocks: blocks, glass: glass)
     invoke.resolve()
   }
 

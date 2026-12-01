@@ -239,13 +239,12 @@ html[data-content-view] .shell {
     pointer-events: none;
 }
 
-.sys-header[data-kind='immersive'] .sys-row > *,
+/* Over a client page the empty parts of the row let the touches through (over a content view the client
+   says natively which parts keep them). */
+.sys-header[data-kind='immersive'] .sys-row > *:not(.sys-side),
+.sys-header[data-kind='immersive'] .sys-side > *,
 .sys-header[data-kind='immersive'] .sys-second {
     pointer-events: auto;
-}
-
-.sys-header[data-kind='immersive'] .sys-row > .sys-title:not(button) {
-    pointer-events: none;
 }
 
 .sys-fade {
@@ -268,6 +267,8 @@ html[data-content-view] .shell {
     opacity: 1;
 }
 
+/* ( lead · list )   title   ( search · more · minimize ): the two sides share what the title leaves, so the
+   title sits in the middle of the screen until it is too long for that. */
 .sys-row {
     position: relative;
     display: flex;
@@ -277,24 +278,27 @@ html[data-content-view] .shell {
     padding: 0 12px;
 }
 
-.sys-lead {
-    display: inline-flex;
-    flex: none;
+.sys-side {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
     gap: 8px;
+    min-width: max-content;
 }
 
-.sys-round,
-.sys-capsule,
-.sys-pill {
+.sys-side[data-side='end'] {
+    justify-content: flex-end;
+}
+
+/* The material of the row's parts: solid on a standard row, glass on an immersive one. Over a content view
+   on iOS the glass is native, under this page (`data-native-glass`), and the parts draw only their content. */
+.sys-glass {
     border: 1px solid var(--cp-border);
     background: var(--cp-surface-opaque);
     color: var(--cp-text);
 }
 
-.sys-header[data-kind='immersive'] .sys-round,
-.sys-header[data-kind='immersive'] .sys-capsule,
-.sys-header[data-kind='immersive'] .sys-pill,
-.sys-header[data-kind='immersive'] .sys-second,
+.sys-header[data-kind='immersive'] .sys-glass,
 .phone-nav {
     border: 1px solid var(--cp-glass-border);
     background: var(--cp-glass);
@@ -303,44 +307,83 @@ html[data-content-view] .shell {
     box-shadow: var(--cp-glass-shadow);
 }
 
-.sys-round {
+.sys-header[data-native-glass] .sys-glass {
+    border-color: transparent;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+/* One button is a circle; two or three share one capsule, without lines between them. */
+.sys-group {
     display: inline-flex;
+    flex: none;
     align-items: center;
-    justify-content: center;
-    width: 40px;
     height: 40px;
     border-radius: 999px;
     overflow: hidden;
 }
 
-.sys-round[aria-pressed='true'] {
-    color: var(--zone-mark);
+.sys-group:not([data-count='1']) {
+    padding: 0 2px;
 }
 
-.sys-round:active {
-    transform: scale(0.96);
+.sys-group > button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 100%;
+    padding: 0;
+    border-radius: 999px;
+    color: inherit;
+}
+
+.sys-group:not([data-count='1']) > button {
+    width: 42px;
+}
+
+.sys-group > button:active {
+    background: var(--ui-pressed);
+}
+
+.sys-group > button[aria-pressed='true'] {
+    color: var(--zone-mark);
 }
 
 .sys-avatar {
     padding: 0;
 }
 
-.sys-title-block {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-}
-
+/* The title: two centred lines, in a capsule of its own on an immersive row. */
 .sys-title {
     display: flex;
-    flex: 1;
+    flex: 0 1 auto;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
     min-width: 0;
+    max-width: 100%;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 999px;
+    overflow: hidden;
+    color: var(--cp-text);
+    text-align: center;
+}
+
+.sys-header[data-kind='standard'] .sys-title {
+    height: auto;
     min-height: 44px;
-    margin-left: 2px;
-    text-align: left;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+}
+
+button.sys-title:active {
+    background: var(--ui-pressed);
 }
 
 .sys-title-line {
@@ -359,7 +402,7 @@ html[data-content-view] .shell {
     overflow: hidden;
     font-size: 15px;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 18px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -370,7 +413,7 @@ html[data-content-view] .shell {
     gap: 5px;
     max-width: 100%;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 15px;
     color: var(--cp-muted);
 }
 
@@ -385,37 +428,6 @@ html[data-content-view] .shell {
     flex: none;
     align-items: center;
     gap: 2px;
-}
-
-.sys-actions + .sys-capsule {
-    margin-left: 0;
-}
-
-.sys-capsule {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    height: 40px;
-    margin-left: auto;
-    border-radius: 999px;
-    overflow: hidden;
-}
-
-.sys-capsule > button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 100%;
-    color: var(--cp-text);
-}
-
-.sys-capsule > button + button {
-    box-shadow: inset 1px 0 0 var(--cp-border);
-}
-
-.sys-capsule > button:active {
-    background: var(--ui-pressed);
 }
 
 .sys-search-wrap {
@@ -472,6 +484,12 @@ html[data-content-view] .shell {
 .sys-header[data-kind='immersive'] .sys-second {
     margin: 8px 12px 0;
     border-radius: 22px;
+}
+
+/* A standard row's second row is part of its ground. */
+.sys-header[data-kind='standard'] .sys-second {
+    border: 0;
+    background: transparent;
 }
 
 .sys-second[data-hidden] {

@@ -36,18 +36,87 @@ final class MainHost: UIView {
   }
 }
 
-/// Content views below, the local pages above.
+/// One piece of glass under a part of the local pages that floats over a content view (CSS px = points).
+struct GlassShape {
+  let id: String
+  let frame: CGRect
+  let radius: CGFloat
+}
+
+/// The glass of the local pages' floating title row: a CSS `backdrop-filter` there cannot see the content view
+/// below, so the blur is drawn here, between the two, and the page draws only the icons and text over it.
+/// Liquid Glass from iOS 26, a thin material before. It takes no touches.
+final class GlassHost: UIView {
+  private var pieces: [String: UIVisualEffectView] = [:]
+  private static let duration: TimeInterval = 0.2
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("not from a nib")
+  }
+
+  private func piece() -> UIVisualEffectView {
+    let view: UIVisualEffectView
+    if #available(iOS 26.0, *) {
+      view = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+    } else {
+      view = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+      view.clipsToBounds = true
+      view.layer.cornerCurve = .continuous
+    }
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  private func shape(_ view: UIVisualEffectView, _ shape: GlassShape) {
+    view.frame = shape.frame
+    let radius = min(shape.radius, shape.frame.height / 2, shape.frame.width / 2)
+    if #available(iOS 26.0, *) {
+      view.cornerConfiguration = .uniformCorners(radius: .fixed(radius))
+    } else {
+      view.layer.cornerRadius = radius
+    }
+  }
+
+  /// The pieces now: one that stays moves to its new place, a new one fades in, one gone fades out.
+  func show(_ shapes: [GlassShape]) {
+    let ids = Set(shapes.map(\.id))
+    for (id, view) in pieces where !ids.contains(id) {
+      pieces.removeValue(forKey: id)
+      UIView.animate(withDuration: Self.duration, animations: { view.alpha = 0 }, completion: { _ in view.removeFromSuperview() })
+    }
+    for item in shapes {
+      if let view = pieces[item.id] {
+        if view.frame != item.frame { UIView.animate(withDuration: Self.duration) { self.shape(view, item) } }
+      } else {
+        let view = piece()
+        shape(view, item)
+        view.alpha = 0
+        addSubview(view)
+        pieces[item.id] = view
+        UIView.animate(withDuration: Self.duration) { view.alpha = 1 }
+      }
+    }
+  }
+}
+
+/// Content views below, the local pages above, the glass of the pages' floating parts between them.
 final class ContainerView: UIView {
   /// Back, by a screen reader's gesture.
   var escape: (() -> Void)?
   let contentHost = UIView()
+  let glassHost = GlassHost()
   let mainHost: MainHost
 
   init(web: WKWebView, frame: CGRect) {
     mainHost = MainHost(web: web)
     super.init(frame: frame)
     autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    for host in [contentHost, mainHost] {
+    for host in [contentHost, glassHost, mainHost] {
       host.frame = bounds
       host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       addSubview(host)
@@ -64,10 +133,11 @@ final class ContainerView: UIView {
   }
 
   /// A screen reader gets what the touches get.
-  func overlay(modal: Bool, blocks: [CGRect]) {
+  func overlay(modal: Bool, blocks: [CGRect], glass: [GlassShape]) {
     mainHost.modal = modal
     mainHost.blocks = blocks
     contentHost.accessibilityElementsHidden = modal
+    glassHost.show(glass)
   }
 }
 

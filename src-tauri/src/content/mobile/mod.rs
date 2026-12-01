@@ -43,6 +43,22 @@ pub struct Overlay {
     pub modal: bool,
     #[serde(default)]
     pub blocks: Vec<Rect>,
+    /// Glass under the parts of the local pages that float over the view (iOS draws it natively).
+    #[serde(default)]
+    pub glass: Vec<Glass>,
+    /// Rises with each message: the calls may arrive out of order, and one older than the last is dropped.
+    #[serde(default)]
+    pub seq: f64,
+}
+
+/// One piece of glass: where, how round, and which part it is (a part that stays moves, the others fade).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Glass {
+    pub id: String,
+    #[serde(flatten)]
+    pub rect: Rect,
+    #[serde(default)]
+    pub radius: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

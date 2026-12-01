@@ -1,8 +1,10 @@
 // The phone's one title row (buckyos proposals/mobile-app-frame §3): drawn by the client over an app's
 // content view, a tab's view or one of its own pages, from the shared model (`@buckyos-desktop/appframe`).
-//   [avatar | back] [list?]  title ▾ / subtitle  ( search? | more | minimize )   + second row (tabs, path, address)
+//   ( avatar | back · list? )      title ▾ / subtitle      ( search? · more · minimize )   + second row
+// The left buttons share one capsule when there are two, the right ones always do; the title is centred.
 // `immersive` floats its controls (glass) over the content, which starts at the top of the screen; the
-// parts that take touches are kept from the content view below (`useBlock`). `standard` is one opaque block.
+// parts that take touches are kept from the content view below (`useBlock`), and over a content view on
+// iOS their glass is drawn natively under this page (`useGlass`). `standard` is one opaque block.
 import React from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Globe, Lock, Minus, PanelLeft, Search, X } from "lucide-react";
 import type { HeaderEvent, HeaderSecondRow } from "buckyos/app-frame";
@@ -12,7 +14,8 @@ import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Dot } from "../../components/ui/States";
 import { useI18n } from "../../i18n";
 import { overlays } from "../content/mobileViews";
-import { useBack, useBlock } from "../content/useOverlay";
+import { useBack, useBlock, useGlass } from "../content/useOverlay";
+import { isIosShell } from "../../utils/platform";
 import { useDidContext } from "../did/DidContext";
 import { getIdentityAvatar, getIdentityDid, getIdentityDisplayName } from "../did/identityView";
 import { avatarDisplayUrl } from "../did/ownerDocument";
@@ -44,36 +47,45 @@ export interface SystemHeaderProps {
     testId?: string;
 }
 
-/** Keeps the touches of a part of the row from the view below. */
+/** Keeps the touches of a part of the row from the view below; `glass` names a part whose glass is drawn
+ * natively while it floats over a view on iOS. */
 function Blocked({
     overView,
+    glass,
     className,
     children,
     as: As = "div",
     ...rest
-}: { overView: boolean; className?: string; children: React.ReactNode; as?: "div" | "span" } & React.HTMLAttributes<HTMLElement>) {
+}: {
+    overView: boolean;
+    glass?: string;
+    className?: string;
+    children: React.ReactNode;
+    as?: "div" | "span" | "button";
+} & React.HTMLAttributes<HTMLElement> & { type?: "button" }) {
     const ref = React.useRef<HTMLElement | null>(null);
     useBlock(ref as React.RefObject<Element | null>, overView);
+    useGlass(ref as React.RefObject<Element | null>, glass ?? "", overView && glass !== undefined);
     return (
-        <As ref={ref as React.Ref<HTMLDivElement>} className={className} {...rest}>
+        <As ref={ref as React.Ref<HTMLDivElement & HTMLButtonElement>} className={className} {...rest}>
             {children}
         </As>
     );
 }
 
-export const HeaderAvatar: React.FC<{ onClick?: () => void }> = ({ onClick }) => {
+export const HeaderAvatar: React.FC<{ onClick?: () => void; size?: number }> = ({ onClick, size = 38 }) => {
     const { t } = useI18n();
     const { activeDid } = useDidContext();
     const name = getIdentityDisplayName(activeDid) || t("common.account.unnamed");
     return (
         <button
             type="button"
-            className="sys-round sys-avatar"
+            className="sys-avatar"
             aria-label={t("container.drawer")}
             onClick={onClick ?? (() => systemDrawer.open())}
             data-testid="header-avatar"
         >
-            <Avatar src={avatarDisplayUrl(getIdentityAvatar(activeDid))} name={name} id={getIdentityDid(activeDid)} size={38} />
+            <Avatar src={avatarDisplayUrl(getIdentityAvatar(activeDid))} name={name} id={getIdentityDid(activeDid)} size={size} />
         </button>
     );
 };
@@ -83,14 +95,20 @@ function HeaderSearch({
     initial,
     onChange,
     onClose,
+    overView,
 }: {
     placeholder: string;
     initial: string;
     onChange: (value: string) => void;
     onClose: () => void;
+    overView: boolean;
 }) {
     const { t } = useI18n();
     const [value, setValue] = React.useState(initial);
+    const cancelRef = React.useRef<HTMLButtonElement | null>(null);
+    const fieldRef = React.useRef<HTMLLabelElement | null>(null);
+    useGlass(cancelRef, "search-cancel", overView);
+    useGlass(fieldRef, "search-field", overView);
     const close = () => {
         if (value) onChange("");
         onClose();
@@ -98,10 +116,10 @@ function HeaderSearch({
     useBack(true, close);
     return (
         <div className="sys-searching" data-testid="header-search">
-            <button type="button" className="sys-pill sys-cancel" onClick={close}>
+            <button ref={cancelRef} type="button" className="sys-pill sys-glass sys-cancel" onClick={close}>
                 {t("container.cancel")}
             </button>
-            <label className="sys-pill sys-search-field">
+            <label ref={fieldRef} className="sys-pill sys-glass sys-search-field">
                 <Search size={16} aria-hidden="true" />
                 <input
                     type="text"
@@ -155,6 +173,7 @@ function SecondRow({
     const ref = React.useRef<HTMLDivElement | null>(null);
     const scroller = React.useRef<HTMLDivElement | null>(null);
     useBlock(ref, overView && !away);
+    useGlass(ref, "second", overView && !away);
     const key = row.kind === "address" ? row.value : row.items.map((item) => `${item.id}${item.active ? "*" : ""}`).join("/");
     React.useLayoutEffect(() => {
         const el = scroller.current;
@@ -170,7 +189,7 @@ function SecondRow({
     return (
         <div
             ref={ref}
-            className="sys-second"
+            className="sys-second sys-glass"
             data-kind={row.kind}
             data-hidden={away || undefined}
             aria-hidden={away || undefined}
@@ -261,13 +280,20 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
 }) => {
     const { t } = useI18n();
     const [searching, setSearching] = React.useState(false);
+    // Another page (another title) starts with its own row, not with the search the last one left open.
+    const [searchTitle, setSearchTitle] = React.useState(model.title);
+    if (searchTitle !== model.title) {
+        setSearchTitle(model.title);
+        setSearching(false);
+    }
     const [titleAt, setTitleAt] = React.useState<{ x: number; y: number } | null>(null);
     const [moreAt, setMoreAt] = React.useState<{ x: number; y: number } | null>(null);
     const headerRef = React.useRef<HTMLElement | null>(null);
     const floating = model.kind === "immersive" && overView;
     const searchOpen = searching && model.search !== null;
     const minimize = model.minimize && onMinimize;
-    const capsule = !searchOpen && (model.search !== null || model.menu.length > 0 || minimize);
+    const capsuleCount = (model.search !== null ? 1 : 0) + (model.menu.length > 0 ? 1 : 0) + (minimize ? 1 : 0);
+    const capsule = !searchOpen && capsuleCount > 0;
     const subtitle = [model.zone?.name, model.subtitle].filter(Boolean).join(" · ");
 
     React.useLayoutEffect(() => {
@@ -328,8 +354,17 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
         </>
     );
 
+    const leadCount = model.list ? 2 : 1;
+    const title = model.title.trim();
+    const titleBody = title || subtitle ? titleContent : null;
     return (
-        <header ref={headerRef} className="sys-header" data-kind={model.kind} data-testid={testId}>
+        <header
+            ref={headerRef}
+            className="sys-header"
+            data-kind={model.kind}
+            data-native-glass={(floating && isIosShell()) || undefined}
+            data-testid={testId}
+        >
             {model.kind === "immersive" ? <div className="sys-fade" data-show={scrolled || undefined} aria-hidden="true" /> : null}
             <div className="sys-row">
                 {searchOpen && model.search ? (
@@ -339,85 +374,91 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                             initial={model.search.value}
                             onChange={(value) => onEvent({ kind: "search", value })}
                             onClose={() => setSearching(false)}
+                            overView={floating}
                         />
                     </Blocked>
                 ) : (
                     <>
-                        <Blocked overView={floating} as="span" className="sys-lead">
-                            {model.lead === "avatar" ? (
-                                <HeaderAvatar />
-                            ) : (
-                                <button
-                                    type="button"
-                                    className="sys-round"
-                                    aria-label={model.leadMinimizes ? t("container.minimize") : t("common.back")}
-                                    onClick={onBack}
-                                    data-testid="header-back"
-                                >
-                                    <ChevronLeft size={22} />
-                                </button>
-                            )}
-                            {model.list ? (
-                                <button
-                                    type="button"
-                                    className="sys-round"
-                                    aria-label={t("container.list")}
-                                    aria-pressed={model.list.active}
-                                    onClick={() => onEvent({ kind: "list" })}
-                                    data-testid="header-list"
-                                >
-                                    <PanelLeft size={19} />
-                                </button>
-                            ) : null}
-                        </Blocked>
-                        {model.titleMenu.length > 0 ? (
-                            <Blocked overView={floating} className="sys-title-block">
-                                <button
-                                    type="button"
-                                    className="sys-title"
-                                    aria-haspopup="menu"
-                                    aria-expanded={titleAt !== null}
-                                    onClick={(event) => setTitleAt(at(event, "left"))}
-                                    data-testid="header-title-button"
-                                >
-                                    {titleContent}
-                                </button>
+                        <span className="sys-side" data-side="start">
+                            <Blocked overView={floating} glass="lead" as="span" className="sys-group sys-glass" data-count={leadCount} data-testid="header-lead">
+                                {model.lead === "avatar" ? (
+                                    <HeaderAvatar size={leadCount > 1 ? 32 : 38} />
+                                ) : (
+                                    <button
+                                        type="button"
+                                        aria-label={model.leadMinimizes ? t("container.minimize") : t("common.back")}
+                                        onClick={onBack}
+                                        data-testid="header-back"
+                                    >
+                                        <ChevronLeft size={22} />
+                                    </button>
+                                )}
+                                {model.list ? (
+                                    <button
+                                        type="button"
+                                        aria-label={t("container.list")}
+                                        aria-pressed={model.list.active}
+                                        onClick={() => onEvent({ kind: "list" })}
+                                        data-testid="header-list"
+                                    >
+                                        <PanelLeft size={19} />
+                                    </button>
+                                ) : null}
                             </Blocked>
-                        ) : (
-                            <div className="sys-title">{titleContent}</div>
-                        )}
-                        {actions ? <span className="sys-actions">{actions}</span> : null}
-                        {capsule ? (
-                            <Blocked overView={floating} className="sys-capsule" data-testid="header-capsule">
-                                {model.search ? (
-                                    <button
-                                        type="button"
-                                        aria-label={model.search.placeholder || t("container.search")}
-                                        onClick={() => setSearching(true)}
-                                        data-testid="header-search-button"
-                                    >
-                                        <Search size={18} />
-                                    </button>
-                                ) : null}
-                                {model.menu.length > 0 ? (
-                                    <button
-                                        type="button"
-                                        aria-label={t("container.more")}
-                                        aria-haspopup="menu"
-                                        aria-expanded={moreAt !== null}
-                                        onClick={(event) => setMoreAt(at(event, "right"))}
-                                        data-testid="header-more"
-                                    >
-                                        <Ellipsis size={19} />
-                                    </button>
-                                ) : null}
-                                {minimize ? (
-                                    <button type="button" aria-label={t("container.minimize")} onClick={onMinimize} data-testid="header-minimize">
-                                        <Minus size={19} />
-                                    </button>
-                                ) : null}
+                        </span>
+                        {titleBody && model.titleMenu.length > 0 ? (
+                            <Blocked
+                                overView={floating}
+                                glass="title"
+                                as="button"
+                                type="button"
+                                className="sys-title sys-glass"
+                                aria-haspopup="menu"
+                                aria-expanded={titleAt !== null}
+                                onClick={(event) => setTitleAt(at(event, "left"))}
+                                data-testid="header-title-button"
+                            >
+                                {titleBody}
+                            </Blocked>
+                        ) : titleBody ? (
+                            <Blocked overView={floating} glass="title" className="sys-title sys-glass" data-testid="header-title-block">
+                                {titleBody}
                             </Blocked>
                         ) : null}
+                        <span className="sys-side" data-side="end">
+                            {actions ? <span className="sys-actions">{actions}</span> : null}
+                            {capsule ? (
+                                <Blocked overView={floating} glass="capsule" className="sys-group sys-glass" data-count={capsuleCount} data-testid="header-capsule">
+                                    {model.search ? (
+                                        <button
+                                            type="button"
+                                            aria-label={model.search.placeholder || t("container.search")}
+                                            onClick={() => setSearching(true)}
+                                            data-testid="header-search-button"
+                                        >
+                                            <Search size={19} />
+                                        </button>
+                                    ) : null}
+                                    {model.menu.length > 0 ? (
+                                        <button
+                                            type="button"
+                                            aria-label={t("container.more")}
+                                            aria-haspopup="menu"
+                                            aria-expanded={moreAt !== null}
+                                            onClick={(event) => setMoreAt(at(event, "right"))}
+                                            data-testid="header-more"
+                                        >
+                                            <Ellipsis size={20} />
+                                        </button>
+                                    ) : null}
+                                    {minimize ? (
+                                        <button type="button" aria-label={t("container.minimize")} onClick={onMinimize} data-testid="header-minimize">
+                                            <Minus size={20} />
+                                        </button>
+                                    ) : null}
+                                </Blocked>
+                            ) : null}
+                        </span>
                     </>
                 )}
             </div>

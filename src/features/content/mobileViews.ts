@@ -186,11 +186,38 @@ export class ViewStage {
 
 // ---- whose the touches are ----
 
+/** A piece of glass the native side draws under a floating part of this page (iOS). */
+export interface GlassShape extends Rect {
+    id: string;
+    radius: number;
+}
+
+type Rounded = Measured;
+
+function radiusOf(element: Rounded): number {
+    const style = typeof Element !== "undefined" && element instanceof Element ? getComputedStyle(element) : null;
+    return style ? parseFloat(style.borderTopLeftRadius) || 0 : 0;
+}
+
 /** What this page draws over a view. */
 export class Overlays {
     private modals = 0;
     private elements = new Set<Measured>();
+    private glasses = new Map<Rounded, string>();
     private told = "";
+    private listening = false;
+    /** Each message is numbered: the native side drops one that arrives after a newer one (the calls are
+     * not kept in order). It starts at the time, so a page loaded again goes on above the last one. */
+    private seq = Date.now();
+
+    /** Parts of the row move without changing size (a turn of the screen, the safe area). */
+    private listen(): void {
+        if (this.listening || typeof window === "undefined") return;
+        this.listening = true;
+        const update = () => this.update();
+        window.addEventListener("resize", update);
+        window.addEventListener(INSETS_EVENT, update);
+    }
 
     /** Something over everything (a dialog, a menu, the app switcher); call the result to end it. */
     open(): () => void {
@@ -208,19 +235,36 @@ export class Overlays {
     /** A part of the view's place that stays this page's (a floating header, a toast). */
     block(element: Measured): () => void {
         this.elements.add(element);
+        this.listen();
         this.update();
         return () => {
             if (this.elements.delete(element)) this.update();
         };
     }
 
+    /** Glass under an element of this page while it shows: the view below shows blurred through it. `id`
+     * names the part, so that a part that stays moves and the others fade. */
+    glass(element: Rounded, id: string): () => void {
+        this.glasses.set(element, id);
+        this.listen();
+        this.update();
+        return () => {
+            if (this.glasses.get(element) === id && this.glasses.delete(element)) this.update();
+        };
+    }
+
     /** After blocks moved. */
     update(): void {
-        const overlay = { modal: this.modals > 0, blocks: [...this.elements].map(rectOf) };
+        const glass: GlassShape[] = [...this.glasses].flatMap(([element, id]) => {
+            const rect = rectOf(element);
+            return rect.width > 0 && rect.height > 0 ? [{ id, ...rect, radius: radiusOf(element) }] : [];
+        });
+        const overlay = { modal: this.modals > 0, blocks: [...this.elements].map(rectOf), glass };
         const text = JSON.stringify(overlay);
         if (text === this.told) return;
         this.told = text;
-        void invoke("content_overlay", { overlay }).catch((error) => console.warn("[Views] overlay", error));
+        this.seq += 1;
+        void invoke("content_overlay", { overlay: { ...overlay, seq: this.seq } }).catch((error) => console.warn("[Views] overlay", error));
     }
 }
 
