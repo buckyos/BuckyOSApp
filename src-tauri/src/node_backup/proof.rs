@@ -51,7 +51,8 @@ impl Drop for ProofFile {
 }
 
 /// Signs the proof with the active identity (the wallet password unlocks it) and writes it where
-/// only this user can read it.
+/// only this user can read it. With `device_doc` (inspect asked for the device document again for
+/// this node's edition) the same unlock also signs that document.
 pub fn write<R: Runtime>(
     app: &AppHandle<R>,
     password: String,
@@ -59,16 +60,37 @@ pub fn write<R: Runtime>(
     zone_did: &str,
     owner_did: &str,
 ) -> CommandResult<ProofFile> {
+    Ok(write_with_device_doc(app, password, backup_id, zone_did, owner_did, None)?.0)
+}
+
+pub fn write_with_device_doc<R: Runtime>(
+    app: &AppHandle<R>,
+    password: String,
+    backup_id: &str,
+    zone_did: &str,
+    owner_did: &str,
+    device_doc: Option<&Value>,
+) -> CommandResult<(ProofFile, Option<ProofFile>)> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| CommandErrors::internal(error.to_string()))?
         .as_secs();
-    let payload = claims(backup_id, zone_did, owner_did, now);
-    let token = crate::did::sign_json_with_active_did(app.clone(), password, vec![payload], None)?
-        .pop()
-        .flatten()
-        .ok_or_else(|| CommandErrors::jwt_failed("owner proof"))?;
-    let path = std::env::temp_dir().join(format!("buckyos-owner-proof-{}.jwt", ulid::Ulid::new()));
+    let mut payloads = vec![claims(backup_id, zone_did, owner_did, now)];
+    payloads.extend(device_doc.cloned());
+    let mut tokens = crate::did::sign_json_with_active_did(app.clone(), password, payloads, None)?.into_iter();
+    let proof = save("owner-proof", tokens.next().flatten().ok_or_else(|| CommandErrors::jwt_failed("owner proof"))?)?;
+    let document = match device_doc {
+        Some(_) => Some(save(
+            "device-doc",
+            tokens.next().flatten().ok_or_else(|| CommandErrors::jwt_failed("device document"))?,
+        )?),
+        None => None,
+    };
+    Ok((proof, document))
+}
+
+fn save(kind: &str, token: String) -> CommandResult<ProofFile> {
+    let path = std::env::temp_dir().join(format!("buckyos-{kind}-{}.jwt", ulid::Ulid::new()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -80,7 +102,7 @@ pub fn write<R: Runtime>(
     options
         .open(file.path())
         .and_then(|mut out| out.write_all(token.as_bytes()))
-        .map_err(|error| CommandErrors::internal(format!("writing the owner proof failed: {error}")))?;
+        .map_err(|error| CommandErrors::internal(format!("writing the {kind} failed: {error}")))?;
     Ok(file)
 }
 
@@ -163,5 +185,17 @@ mod tests {
         let kept = write(handle, "password123".into(), "b1", "did:web:z", "did:bns:proofowner").unwrap().keep();
         assert!(kept.exists());
         std::fs::remove_file(kept).unwrap();
+
+        // The device document inspect returned is signed as it is, with the same unlock.
+        let doc = serde_json::json!({"id": "did:web:ood1.alice.example.com", "name": "ood1", "support_container": false, "iat": 5, "exp": 4000000000u64});
+        let (proof, signed) =
+            write_with_device_doc(handle, "password123".into(), "b1", "did:web:z", "did:bns:proofowner", Some(&doc)).unwrap();
+        let signed = signed.unwrap();
+        let token = std::fs::read_to_string(signed.path()).unwrap();
+        let claims = decode::<Value>(&token, &DecodingKey::from_ed_components(OWNER_X).unwrap(), &validation).unwrap().claims;
+        assert_eq!(claims, doc);
+        let (proof_path, doc_path) = (proof.path().to_path_buf(), signed.path().to_path_buf());
+        drop((proof, signed));
+        assert!(!proof_path.exists() && !doc_path.exists());
     }
 }

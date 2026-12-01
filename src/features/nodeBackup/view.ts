@@ -212,6 +212,8 @@ export interface Review {
     notRunnable: { app: string; reason: string }[];
     warnings: string[];
     local: NodeInfo | null;
+    /** Signed with the restore proof when this node's edition needs it. */
+    deviceDoc: Record<string, unknown> | null;
     /** An empty node takes the backup; anything else is backed up and reset first. */
     route: "direct" | "wizard";
 }
@@ -240,6 +242,7 @@ export function inspectView(outcome: Outcome<InspectResult>, pending: Pending = 
         notRunnable: result.not_runnable ?? [],
         warnings: result.warnings ?? [],
         local,
+        deviceDoc: result.device_doc ?? null,
         route: !local || local.state === "empty" || unfinished ? "direct" : "wizard",
     };
 }

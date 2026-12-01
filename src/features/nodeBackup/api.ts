@@ -35,6 +35,7 @@ export interface ImportRequest {
     backup_id: string;
     zone_did: string;
     owner_did: string;
+    device_doc: Record<string, unknown> | null;
 }
 
 export function importBackup(request: ImportRequest, password: string): Promise<Outcome<ImportResult>> {

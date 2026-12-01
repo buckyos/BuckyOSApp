@@ -101,8 +101,8 @@ pub fn inspect_args(root: &Path, backup: &str, deep: bool) -> Vec<OsString> {
     args
 }
 
-pub fn import_args(root: &Path, backup: &str, proof: &Path) -> Vec<OsString> {
-    vec![
+pub fn import_args(root: &Path, backup: &str, proof: &Path, device_doc: Option<&Path>) -> Vec<OsString> {
+    let mut args = vec![
         os("import"),
         os("--root"),
         os(root),
@@ -110,11 +110,12 @@ pub fn import_args(root: &Path, backup: &str, proof: &Path) -> Vec<OsString> {
         os(backup),
         os("--owner-proof"),
         os(proof),
-        os("--stop"),
-        os("--start-after"),
-        os("--mode"),
-        os("silent"),
-    ]
+    ];
+    if let Some(doc) = device_doc {
+        args.extend([os("--device-doc"), os(doc)]);
+    }
+    args.extend([os("--stop"), os("--start-after"), os("--mode"), os("silent")]);
+    args
 }
 
 pub fn reset_args(root: &Path, identity_backup: Option<&str>) -> Vec<OsString> {
@@ -287,6 +288,9 @@ pub struct ImportRequest {
     pub backup_id: String,
     pub zone_did: String,
     pub owner_did: String,
+    /// `inspect`'s `device_doc`: the device document to sign again for this node's edition.
+    #[serde(default)]
+    pub device_doc: Option<serde_json::Value>,
 }
 
 /// Signs the owner proof with the active identity, then restores. Under sudo (Linux) the proof is
@@ -296,10 +300,24 @@ pub async fn node_backup_import(app: AppHandle, request: ImportRequest, password
     if crate::did::active_account(&app).as_deref() != Some(request.owner_did.as_str()) {
         return Err(CommandErrors::Unsupported("owner_mismatch".into()));
     }
-    let proof = proof::write(&app, password, &request.backup_id, &request.zone_did, &request.owner_did)?;
-    let outcome = execute(&app, Op::Import, |root| import_args(root, &request.backup, proof.path())).await?;
+    let device_doc = request.device_doc.as_ref().filter(|doc| doc.is_object());
+    let (proof, document) = proof::write_with_device_doc(
+        &app,
+        password,
+        &request.backup_id,
+        &request.zone_did,
+        &request.owner_did,
+        device_doc,
+    )?;
+    let outcome = execute(&app, Op::Import, |root| {
+        import_args(root, &request.backup, proof.path(), document.as_ref().map(|d| d.path()))
+    })
+    .await?;
     if matches!(outcome, Outcome::NeedsSudo { .. }) {
         proof.keep();
+        if let Some(document) = document {
+            document.keep();
+        }
     }
     Ok(outcome)
 }
@@ -351,11 +369,15 @@ mod tests {
             ["inspect", "--backup", "/b", "--root", "/opt/buckyos", "--deep"]
         );
         assert_eq!(
-            strings(import_args(root, "/b", Path::new("/tmp/p.jwt"))),
+            strings(import_args(root, "/b", Path::new("/tmp/p.jwt"), None)),
             [
                 "import", "--root", "/opt/buckyos", "--backup", "/b", "--owner-proof", "/tmp/p.jwt", "--stop", "--start-after",
                 "--mode", "silent"
             ]
+        );
+        assert_eq!(
+            strings(import_args(root, "/b", Path::new("/tmp/p.jwt"), Some(Path::new("/tmp/d.jwt"))))[5..9],
+            ["--owner-proof", "/tmp/p.jwt", "--device-doc", "/tmp/d.jwt"]
         );
         assert_eq!(
             strings(reset_args(root, Some("/home/a/buckyos_backup"))),
@@ -366,7 +388,7 @@ mod tests {
             ["verify", "--backup", "/b", "--via", "public", "--root", "/opt/buckyos"]
         );
         // the client never skips the owner check
-        for args in [import_args(root, "/b", Path::new("/p")), reset_args(root, None)] {
+        for args in [import_args(root, "/b", Path::new("/p"), Some(Path::new("/d"))), reset_args(root, None)] {
             assert!(!strings(args).iter().any(|arg| arg == "--skip-owner-check"));
         }
     }

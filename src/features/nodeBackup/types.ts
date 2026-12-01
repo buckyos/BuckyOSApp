@@ -103,6 +103,8 @@ export interface InspectResult extends ResultBase {
     not_runnable?: { app: string; reason: string }[];
     local?: NodeInfo;
     restorable?: boolean;
+    /** The device document the owner signs again for this node's edition, or null. */
+    device_doc?: Record<string, unknown> | null;
 }
 
 export interface ImportResult extends ResultBase {

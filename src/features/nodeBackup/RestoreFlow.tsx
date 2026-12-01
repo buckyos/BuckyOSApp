@@ -154,7 +154,13 @@ const ImportStep: React.FC<{ review: Review; onFinished: (ok: boolean) => void }
         }
         setChecking(false);
         setStage({ name: "importing" });
-        const request = { backup: review.path, backup_id: review.backup.backup_id, zone_did: review.backup.zone.did, owner_did: review.backup.owner.did };
+        const request = {
+            backup: review.path,
+            backup_id: review.backup.backup_id,
+            zone_did: review.backup.zone.did,
+            owner_did: review.backup.owner.did,
+            device_doc: review.deviceDoc,
+        };
         const outcome = await runOperation("import", () => importBackup(request, password)).catch(failedCall);
         setPassword("");
         const view = restoreView(outcome);

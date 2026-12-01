@@ -70,6 +70,12 @@ describe("what inspect says about a backup", () => {
     it("lists the apps that cannot run here but restores them", () => {
         const view = inspectView(inspected({ not_runnable: [{ app: "jarvis", reason: "needs containers" }] }));
         expect(view).toMatchObject({ kind: "ready", notRunnable: [{ app: "jarvis", reason: "needs containers" }] });
+        // Another edition: the device document goes to the import to be signed with the proof.
+        expect(inspectView(inspected({ device_doc: { name: "ood1", support_container: false } }))).toMatchObject({
+            kind: "ready",
+            deviceDoc: { name: "ood1", support_container: false },
+        });
+        expect(inspectView(inspected({}))).toMatchObject({ kind: "ready", deviceDoc: null });
     });
 
     it("offers the backups a folder holds", () => {
