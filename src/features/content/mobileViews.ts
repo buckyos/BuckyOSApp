@@ -95,7 +95,11 @@ export const shareFile = (path: string) => invoke<void>("native_share", { path }
 export const openSystemSettings = (page: "battery" | "notifications" | "app") => invoke<void>("native_open_settings", { page });
 export const audioStatus = () => invoke<AudioStatus>("audio_status");
 
-type Measured = Pick<Element, "getBoundingClientRect">;
+type Measured = Pick<Element, "getBoundingClientRect"> & Partial<Pick<Element, "checkVisibility">>;
+
+/** A part this page does not show (its page is covered by an app in front, `visibility: hidden`) neither keeps
+ * touches from the view below nor puts glass over it, although it is still laid out. */
+const shown = (element: Measured) => element.checkVisibility?.({ visibilityProperty: true }) ?? true;
 
 const round = (value: number) => Math.round(value * 2) / 2;
 
@@ -253,13 +257,14 @@ export class Overlays {
         };
     }
 
-    /** After blocks moved. */
+    /** After blocks moved, or came into or out of sight. */
     update(): void {
         const glass: GlassShape[] = [...this.glasses].flatMap(([element, id]) => {
+            if (!shown(element)) return [];
             const rect = rectOf(element);
             return rect.width > 0 && rect.height > 0 ? [{ id, ...rect, radius: radiusOf(element) }] : [];
         });
-        const overlay = { modal: this.modals > 0, blocks: [...this.elements].map(rectOf), glass };
+        const overlay = { modal: this.modals > 0, blocks: [...this.elements].filter(shown).map(rectOf), glass };
         const text = JSON.stringify(overlay);
         if (text === this.told) return;
         this.told = text;

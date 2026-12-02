@@ -5,6 +5,7 @@ import { ActivationProvider } from "../features/devices/ActivationContext";
 import { ZoneProvider } from "../features/zone/ZoneContext";
 import { AppContainer } from "../features/container/AppContainer";
 import { SystemDrawer } from "../features/container/SystemDrawer";
+import { overlays } from "../features/content/mobileViews";
 import { useRuntime } from "../features/content/useRuntime";
 import { isMobileShell } from "../utils/platform";
 import { RuntimeHost } from "./RuntimeHost";
@@ -46,9 +47,11 @@ function InitialGate({ children }: { children: ReactNode }) {
     return atRoot && checking ? <StartupScreen /> : children;
 }
 
-/** The client's own pages; on a phone they go out of sight while an app is in front. */
+/** The client's own pages; on a phone they go out of sight while an app is in front, and what of them floats
+ * over a view (the tabs, a tab's title row) stops keeping its touches: the app's view gets them. */
 function OwnPages({ children }: { children: ReactNode }) {
     const { front } = useRuntime();
+    useEffect(() => overlays.update(), [front]);
     return (
         <div className="container" data-covered={front ? true : undefined} aria-hidden={front ? true : undefined}>
             {children}

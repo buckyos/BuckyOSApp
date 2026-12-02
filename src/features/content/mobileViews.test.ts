@@ -111,6 +111,22 @@ describe("overlays", () => {
         expect(calls.length).toBe(4);
     });
 
+    it("lets a covered part's place go to the view below: no block, no glass", () => {
+        const overlays = new Overlays();
+        let visible = true;
+        const part = { getBoundingClientRect: () => rect(16, 700, 343, 64) as DOMRect, checkVisibility: () => visible };
+        overlays.block(part);
+        overlays.glass(part, "tabs");
+        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [rect(16, 700, 343, 64)], glass: [{ id: "tabs", ...rect(16, 700, 343, 64), radius: 0 }], seq: expect.any(Number) } }]);
+        // an app comes to the front: the page under it is hidden, though still laid out
+        visible = false;
+        overlays.update();
+        expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [], glass: [], seq: expect.any(Number) } }]);
+        visible = true;
+        overlays.update();
+        expect((calls.at(-1)?.[1] as { overlay: { blocks: unknown[] } }).overlay.blocks).toHaveLength(1);
+    });
+
     it("puts glass under the floating parts that show", () => {
         const overlays = new Overlays();
         let at = rect(12, 62, 80, 40);
