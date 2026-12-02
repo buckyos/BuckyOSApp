@@ -118,6 +118,12 @@ const BindSn: React.FC<BindSnProps> = ({
         const timer = setTimeout(async () => {
             try {
                 const result = await checkSnUsername(normalized);
+                if (!result.valid && result.reason === "invalid_username") {
+                    // 长度等规则由服务器判定（白名单里的短名字可以注册），不合规时仍显示命名规则。
+                    setNameValid(null);
+                    setUsernameError(t("sn.username_format_hint"));
+                    return;
+                }
                 setNameValid(result.valid);
                 if (result.valid && result.normalized_name && result.normalized_name !== snName) {
                     setSnName(result.normalized_name);
