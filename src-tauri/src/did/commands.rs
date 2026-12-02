@@ -329,7 +329,7 @@ pub fn create_did(
     vault.active_did = Some(record.id.clone());
     vault.dids.push(record.clone());
 
-    save_vault(&store, &vault)?;
+    save_vault(&app_handle, &store, &vault)?;
     remember_password(&app_handle, &record, &password);
     crate::zone::account_changed(&app_handle);
 
@@ -398,7 +398,7 @@ pub fn import_did(
     vault.active_did = Some(record.id.clone());
     vault.dids.push(record.clone());
 
-    save_vault(&store, &vault)?;
+    save_vault(&app_handle, &store, &vault)?;
     remember_password(&app_handle, &record, &password);
     crate::zone::account_changed(&app_handle);
 
@@ -445,7 +445,7 @@ pub fn update_owner_document(
     }
     record.owner_document = Some(document.raw_json);
     let info = record.to_info();
-    save_vault(&store, &vault)?;
+    save_vault(&app_handle, &store, &vault)?;
     Ok(info)
 }
 
@@ -499,7 +499,7 @@ pub fn extend_wallets(
         }
     };
 
-    save_vault(&store, &vault)?;
+    save_vault(&app_handle, &store, &vault)?;
     Ok(info)
 }
 
@@ -547,7 +547,7 @@ pub fn set_active_did(
         .ok_or_else(|| CommandErrors::not_found("wallet_not_found"))?;
 
     vault.active_did = Some(record.id.clone());
-    save_vault(&store, &vault)?;
+    save_vault(&app_handle, &store, &vault)?;
     crate::zone::account_changed(&app_handle);
 
     Ok(record.to_info())
@@ -603,7 +603,7 @@ pub fn set_sn_status(
             .filter(|s| !s.is_empty()),
     });
 
-    save_vault(&store, &vault)
+    save_vault(&app_handle, &store, &vault)
 }
 
 #[tauri::command]
@@ -613,7 +613,7 @@ pub fn clear_sn_status(app_handle: AppHandle<impl Runtime>, did_id: String) -> C
     if let Some(record) = vault.dids.iter_mut().find(|did| did.id == did_id) {
         record.sn_status = None;
     }
-    save_vault(&store, &vault)
+    save_vault(&app_handle, &store, &vault)
 }
 
 #[tauri::command]
@@ -648,7 +648,7 @@ pub fn delete_wallet(
         vault.active_did = None;
     }
 
-    save_vault(&store, &vault)?;
+    save_vault(&app_handle, &store, &vault)?;
     crate::zone::forget_account(&app_handle, &record.account());
     Ok(())
 }
@@ -714,14 +714,7 @@ fn remember_password(app_handle: &AppHandle<impl Runtime>, record: &StoredDid, p
 
 /// The active identity as the key of everything the client keeps per account.
 pub fn active_account(app_handle: &AppHandle<impl Runtime>) -> Option<String> {
-    let store = open_store(app_handle).ok()?;
-    let vault = load_vault(&store).ok()?;
-    let active = vault.active_did?;
-    vault
-        .dids
-        .iter()
-        .find(|did| did.id == active)
-        .map(StoredDid::account)
+    super::store::active_account(app_handle)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -894,7 +887,7 @@ mod tests {
 
     fn reset_vault(app_handle: &AppHandle<MockRuntime>) {
         let store = open_store(app_handle).unwrap();
-        save_vault(&store, &VaultStore::default()).unwrap();
+        save_vault(app_handle, &store, &VaultStore::default()).unwrap();
     }
 
     fn mnemonic_words() -> Vec<String> {
@@ -1143,6 +1136,35 @@ mod tests {
     }
 
     #[test]
+    fn the_active_account_is_read_again_only_after_the_vault_was_written() {
+        let _guard = STORE_TEST_LOCK.lock().unwrap();
+        let app = test_app();
+        let app_handle = app.handle();
+        reset_vault(app_handle);
+        assert_eq!(active_account(app_handle), None);
+
+        let password = "password123".to_string();
+        let did_info = create_did(app_handle.clone(), password.clone(), mnemonic_words(), owner_document_json("memo_user")).unwrap();
+        assert_eq!(active_account(app_handle).as_deref(), Some("did:bns:memo_user"));
+
+        // Changed on disk behind the store's back: asking again does not read the file.
+        let store = open_store(app_handle).unwrap();
+        let mut vault = load_vault(&store).unwrap();
+        vault.active_did = None;
+        let file = tauri::Manager::path(app_handle).app_data_dir().unwrap().join("wallet.store");
+        std::fs::write(&file, serde_json::to_vec(&serde_json::json!({ STORE_KEY: vault })).unwrap()).unwrap();
+        assert_eq!(active_account(app_handle).as_deref(), Some("did:bns:memo_user"));
+
+        // Every write is seen by the next call.
+        save_vault(app_handle, &store, &vault).unwrap();
+        assert_eq!(active_account(app_handle), None);
+        set_active_did(app_handle.clone(), did_info.id.clone()).unwrap();
+        assert_eq!(active_account(app_handle).as_deref(), Some("did:bns:memo_user"));
+        delete_wallet(app_handle.clone(), password, Some(did_info.id)).unwrap();
+        assert_eq!(active_account(app_handle), None);
+    }
+
+    #[test]
     fn test_import_did_persists_sn_username_and_migrates_legacy_record() {
         let _guard = STORE_TEST_LOCK.lock().unwrap();
         let app = test_app();
@@ -1167,7 +1189,7 @@ mod tests {
         let mut legacy_vault = load_vault(&store).unwrap();
         legacy_vault.dids[0].sn_status = None;
         legacy_vault.mark_legacy_for_test();
-        save_vault(&store, &legacy_vault).unwrap();
+        save_vault(app_handle, &store, &legacy_vault).unwrap();
 
         let migrated = active_did(app_handle.clone()).unwrap().unwrap();
         assert_eq!(

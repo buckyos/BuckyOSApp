@@ -150,7 +150,7 @@ mod tests {
         let app = app();
         let handle = app.handle();
         let store = crate::did::store::open_store(handle).unwrap();
-        crate::did::store::save_vault(&store, &crate::did::store::VaultStore::default()).unwrap();
+        crate::did::store::save_vault(handle, &store, &crate::did::store::VaultStore::default()).unwrap();
         let words = WORDS.split(' ').map(str::to_string).collect();
         crate::did::import_did(handle.clone(), "password123".into(), words, owner_document("proofowner")).unwrap();
 

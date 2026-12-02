@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
-use tauri::{AppHandle, Runtime};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_store::{Error as StoreError, Store, StoreExt};
 use ulid::Ulid;
 
@@ -143,6 +145,12 @@ pub struct VaultStore {
 }
 
 impl VaultStore {
+    /// The active identity as the key of everything the client keeps per account.
+    pub fn active_account(&self) -> Option<String> {
+        let active = self.active_did.as_ref()?;
+        self.dids.iter().find(|did| &did.id == active).map(StoredDid::account)
+    }
+
     fn migrate_to_current(&mut self) -> bool {
         let mut changed = false;
         if self.version < SN_USERNAME_MIGRATION_VERSION {
@@ -201,17 +209,57 @@ pub fn load_vault<R: Runtime>(store: &AppStore<R>) -> CommandResult<VaultStore> 
     }?;
 
     if vault.migrate_to_current() {
-        save_vault(store, &vault)?;
+        write_vault(store, &vault)?;
     }
 
     Ok(vault)
 }
 
-pub fn save_vault<R: Runtime>(store: &AppStore<R>, vault: &VaultStore) -> CommandResult<()> {
+/// Writes the vault; the remembered active account is read again afterwards.
+pub fn save_vault<R: Runtime>(app_handle: &AppHandle<R>, store: &AppStore<R>, vault: &VaultStore) -> CommandResult<()> {
+    let saved = write_vault(store, vault);
+    // Also when saving failed: the store in memory has the new vault.
+    remembered(app_handle).writes.fetch_add(1, Ordering::AcqRel);
+    saved
+}
+
+/// Without telling the remembered account: for a migration, which leaves the account as it was.
+fn write_vault<R: Runtime>(store: &AppStore<R>, vault: &VaultStore) -> CommandResult<()> {
     let value =
         serde_json::to_value(vault).map_err(|e| CommandErrors::vault_corrupted(e.to_string()))?;
     store.set(STORE_KEY.to_string(), value);
     store
         .save()
         .map_err(|e| CommandErrors::store_unavailable(e.to_string()))
+}
+
+/// The active account as last read, and how many writes of the vault there had been before.
+#[derive(Default)]
+struct RememberedAccount {
+    writes: AtomicU64,
+    read: Mutex<Option<(u64, Option<String>)>>,
+}
+
+fn remembered<R: Runtime>(app_handle: &AppHandle<R>) -> tauri::State<'_, RememberedAccount> {
+    if app_handle.try_state::<RememberedAccount>().is_none() {
+        app_handle.manage(RememberedAccount::default());
+    }
+    app_handle.state::<RememberedAccount>()
+}
+
+/// The active account, read from the vault only after it was written. Every call of a page's bridge
+/// asks for it (a scrolling page once a frame), and opening the store resolves the app's data folder,
+/// which on Android waits for the UI thread; the vault itself changes only through `save_vault`.
+pub fn active_account<R: Runtime>(app_handle: &AppHandle<R>) -> Option<String> {
+    let memo = remembered(app_handle);
+    // Counted before reading: a write meanwhile leaves the answer to be read again.
+    let writes = memo.writes.load(Ordering::Acquire);
+    if let Some((at, account)) = memo.read.lock().expect("remembered account poisoned").as_ref() {
+        if *at == writes {
+            return account.clone();
+        }
+    }
+    let account = load_vault(&open_store(app_handle).ok()?).ok()?.active_account();
+    *memo.read.lock().expect("remembered account poisoned") = Some((writes, account.clone()));
+    account
 }
