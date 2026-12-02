@@ -944,6 +944,7 @@ const de = {
                 homestation: "HomeStation-Seiten",
                 aiws: "Veröffentlichte Arbeitsbereiche",
             },
+            skipped: "Nicht geprüft: {{count}}, die schon beim Erstellen der Sicherung nicht mehr funktionierten, etwa abgelaufene oder widerrufene Freigaben.",
             unavailable: "Auf diesem Computer nicht angeboten: {{list}}",
             local_ok: "Alles, was die Zone geteilt hat, funktioniert wieder.",
             local_failed: "Diese Adressen funktionieren noch nicht:",

@@ -228,6 +228,14 @@ describe("the published addresses after a restore", () => {
         expect(view.kind === "checked" && view.categories[0]).toMatchObject({ name: "share", passed: 2, failed: [{ reason: "404" }] });
     });
 
+    it("leaves addresses already dead at backup time out of the count", () => {
+        const view = verifyView(
+            done<VerifyResult>({ status: "success", via: "local", categories: { share: { total: 4, passed: 3, skipped: 1, failed: [] }, public: category(2, 0) } }),
+        );
+        expect(view).toMatchObject({ kind: "checked", ok: true, skipped: 1 });
+        expect(view.kind === "checked" && view.categories[0]).toMatchObject({ name: "share", checked: 3, passed: 3 });
+    });
+
     it("tells when it could not check at all", () => {
         expect(verifyView(done<VerifyResult>({ status: "verify_failed", reason: "services did not come up" }))).toMatchObject({
             kind: "problem",

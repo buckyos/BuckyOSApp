@@ -933,6 +933,7 @@ export default {
                 homestation: "HomeStation ページ",
                 aiws: "公開したワークスペース",
             },
+            skipped: "確認しなかったアドレス：{{count}} 件（バックアップ時点ですでに使えなかったもの。期限切れや取り消された共有など）",
             unavailable: "このコンピューターでは提供されません：{{list}}",
             local_ok: "この Zone が共有したものはすべて再び使えます。",
             local_failed: "次のアドレスはまだ使えません：",

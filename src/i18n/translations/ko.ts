@@ -933,6 +933,7 @@ export default {
                 homestation: "HomeStation 페이지",
                 aiws: "게시한 작업 공간",
             },
+            skipped: "확인하지 않은 주소: {{count}}개 (백업할 때 이미 쓸 수 없던 것, 예: 만료되거나 취소된 공유)",
             unavailable: "이 컴퓨터에서 제공하지 않음: {{list}}",
             local_ok: "이 Zone이 공유한 것이 모두 다시 작동합니다.",
             local_failed: "다음 주소는 아직 작동하지 않습니다:",

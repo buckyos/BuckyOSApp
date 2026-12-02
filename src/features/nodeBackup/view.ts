@@ -268,13 +268,15 @@ export function resetView(outcome: Outcome<ResetResult>): ResetView {
 
 export interface CategoryView {
     name: string;
-    total: number;
+    /** Addresses requested: those already dead when the backup was made are not. */
+    checked: number;
     passed: number;
-    skipped: number;
     failed: { url: string; label: string; reason: string }[];
 }
 
-export type VerifyView = { kind: "checked"; ok: boolean; categories: CategoryView[]; unavailable: string[] } | { kind: "problem"; problem: Problem };
+export type VerifyView =
+    | { kind: "checked"; ok: boolean; categories: CategoryView[]; skipped: number; unavailable: string[] }
+    | { kind: "problem"; problem: Problem };
 
 /** The local pass decides whether the restore worked; the public one only reports. */
 export function verifyView(outcome: Outcome<VerifyResult>): VerifyView {
@@ -282,9 +284,11 @@ export function verifyView(outcome: Outcome<VerifyResult>): VerifyView {
     if (early || outcome.kind !== "done") return { kind: "problem", problem: early ?? { key: "node_backup.problem.failed" } };
     const result = outcome.result;
     if (!result.categories) return { kind: "problem", problem: resultProblem(result) ?? { key: "node_backup.problem.failed", params: { status: result.status, reason: result.reason ?? "" } } };
-    const categories = Object.entries(result.categories).map(([name, category]) => ({ name, ...category }));
+    const entries = Object.entries(result.categories);
+    const categories = entries.map(([name, { total, skipped, passed, failed }]) => ({ name, checked: total - skipped, passed, failed }));
+    const skipped = entries.reduce((sum, [, category]) => sum + category.skipped, 0);
     const ok = result.status === "success" && categories.every((category) => category.failed.length === 0);
-    return { kind: "checked", ok, categories, unavailable: result.unavailable_here ?? [] };
+    return { kind: "checked", ok, categories, skipped, unavailable: result.unavailable_here ?? [] };
 }
 
 // ---- showing numbers ----

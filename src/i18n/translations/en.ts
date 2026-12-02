@@ -988,6 +988,7 @@ export default {
                 homestation: "HomeStation pages",
                 aiws: "Published workspaces",
             },
+            skipped: "Not checked: {{count}} that had already stopped working when the backup was made, such as expired or revoked shares.",
             unavailable: "Not provided on this computer: {{list}}",
             local_ok: "Everything the Zone shared works again.",
             local_failed: "These addresses do not work yet:",

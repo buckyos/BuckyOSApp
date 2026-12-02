@@ -933,6 +933,7 @@ export default {
                 homestation: "HomeStation 頁面",
                 aiws: "已發布的工作區",
             },
+            skipped: "跳過 {{count}} 個備份時就已失效的位址，例如過期或撤銷的分享。",
             unavailable: "這台電腦不提供：{{list}}",
             local_ok: "這個 Zone 分享過的都能存取了。",
             local_failed: "下面這些位址還不能存取：",

@@ -944,6 +944,7 @@ const es = {
                 homestation: "Páginas de HomeStation",
                 aiws: "Espacios de trabajo publicados",
             },
+            skipped: "Sin comprobar: {{count}} que ya no funcionaban al hacer la copia de seguridad, como enlaces compartidos caducados o revocados.",
             unavailable: "Este equipo no ofrece: {{list}}",
             local_ok: "Todo lo que la Zone compartió vuelve a funcionar.",
             local_failed: "Estas direcciones aún no funcionan:",

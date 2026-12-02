@@ -944,6 +944,7 @@ const fr = {
                 homestation: "Pages HomeStation",
                 aiws: "Espaces de travail publiés",
             },
+            skipped: "Non vérifiées : {{count}}, qui ne fonctionnaient déjà plus lors de la sauvegarde, comme des partages expirés ou révoqués.",
             unavailable: "Non proposé sur cet ordinateur : {{list}}",
             local_ok: "Tout ce que la Zone a partagé fonctionne de nouveau.",
             local_failed: "Ces adresses ne fonctionnent pas encore :",

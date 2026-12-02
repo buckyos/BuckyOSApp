@@ -82,7 +82,7 @@ const VerifyBlock: React.FC<{ title: string; view: VerifyView; local: boolean }>
     if (view.kind === "problem") {
         return (
             <Section title={title}>
-                <ProblemNotice problem={view.problem} tone="warn" />
+                <ProblemNotice problem={view.problem} tone="warn" testId={`node-backup-verify-${local ? "local" : "public"}-problem`} />
             </Section>
         );
     }
@@ -94,17 +94,26 @@ const VerifyBlock: React.FC<{ title: string; view: VerifyView; local: boolean }>
                     <Row
                         key={category.name}
                         title={t(`node_backup.verify.category.${category.name}`)}
-                        value={t("node_backup.verify.count", { passed: category.passed, total: category.total })}
+                        value={t("node_backup.verify.count", { passed: category.passed, total: category.checked })}
                     />
                 ))}
             </Card>
+            {view.skipped > 0 ? (
+                <p className="node-backup-text" data-testid={`node-backup-verify-${local ? "local" : "public"}-skipped`}>
+                    {t("node_backup.verify.skipped", { count: view.skipped })}
+                </p>
+            ) : null}
             {view.unavailable.length > 0 ? (
                 <p className="node-backup-text">
                     {t("node_backup.verify.unavailable", { list: view.unavailable.map((name) => t(`node_backup.verify.category.${name}`)).join(", ") })}
                 </p>
             ) : null}
             {failed.length > 0 ? (
-                <ProblemNotice problem={{ key: local ? "node_backup.verify.local_failed" : "node_backup.verify.public_failed", items: failed }} tone={local ? "bad" : "warn"} />
+                <ProblemNotice
+                    problem={{ key: local ? "node_backup.verify.local_failed" : "node_backup.verify.public_failed", items: failed }}
+                    tone={local ? "bad" : "warn"}
+                    testId={`node-backup-verify-${local ? "local" : "public"}-failed`}
+                />
             ) : (
                 <Notice tone="ok">{t(local ? "node_backup.verify.local_ok" : "node_backup.verify.public_ok")}</Notice>
             )}
@@ -299,7 +308,7 @@ export const ResetStep: React.FC<{ allowed: boolean; onDone: (identityBackup: st
                     {stage.identityBackup ? t("node_backup.reset.identity_saved", { path: stage.identityBackup }) : t("node_backup.reset.no_identity")}
                 </Notice>
                 <div className="node-backup-actions">
-                    <Button variant="primary" onClick={() => onDone(stage.identityBackup)}>
+                    <Button variant="primary" onClick={() => onDone(stage.identityBackup)} data-testid="node-backup-reset-next">
                         {t("common.actions.next")}
                     </Button>
                 </div>

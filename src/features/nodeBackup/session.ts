@@ -47,9 +47,13 @@ function followProgress() {
         });
 }
 
-/** Runs one operation; meanwhile the page shows its progress and quitting asks first. */
+/**
+ * Runs one operation; meanwhile the page shows its progress and quitting asks first. A status read
+ * this page started is let finish first: the Rust side would answer the operation with `busy`.
+ */
 export async function runOperation<T>(op: NodeBackupOp, run: () => Promise<T>): Promise<T> {
     followProgress();
+    while (statusCall) await statusCall.catch(() => undefined);
     patch({ running: op, progress: null, cancelling: false });
     try {
         return await run();

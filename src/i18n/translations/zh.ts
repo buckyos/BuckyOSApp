@@ -986,6 +986,7 @@ export default {
                 homestation: "HomeStation 页面",
                 aiws: "已发布的工作区",
             },
+            skipped: "跳过 {{count}} 个备份时就已失效的地址，比如过期或撤销的分享。",
             unavailable: "这台电脑不提供：{{list}}",
             local_ok: "这个 Zone 分享过的都能访问了。",
             local_failed: "下面这些地址还不能访问：",
