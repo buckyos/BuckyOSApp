@@ -65,7 +65,7 @@ export function resultProblem(result: ResultBase): Problem | null {
         case "busy":
             return { key: "node_backup.problem.locked" };
         case "not_stopped":
-            return { key: "node_backup.problem.not_stopped" };
+            return { key: result.autostart_left_on ? "node_backup.problem.autostart_on" : "node_backup.problem.not_stopped" };
         case "source_changed":
             return { key: "node_backup.problem.source_changed" };
         case "not_activated":

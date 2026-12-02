@@ -807,6 +807,7 @@ export default {
             sudo: "이 컴퓨터의 BuckyOS는 관리자 소유입니다. 터미널에서 다음을 실행하세요:",
             vanished: "결과 없이 작업이 끝났습니다: {{detail}}",
             not_stopped: "BuckyOS가 아직 실행 중입니다. 중지한 뒤 다시 시도하세요.",
+            autostart_on: "이 컴퓨터에서 BuckyOS 자동 시작을 끌 수 없어 도중에 다시 시작됩니다. BuckyOS 설치 프로그램을 한 번 더 실행한 뒤 다시 시도하세요.",
             source_changed: "백업하는 동안 BuckyOS가 시작되었거나 데이터가 바뀌었습니다. 이 백업은 사용할 수 없습니다.",
             not_activated: "이 컴퓨터의 BuckyOS가 활성화되지 않아 백업할 데이터가 없습니다.",
             unportable: "다음 파일 이름은 모든 시스템(Windows, macOS, Linux)에서 쓸 수 있는 이름이 아닙니다. Files에서 이름을 바꾸거나 삭제한 뒤 다시 백업하세요. Agent 작업 공간에 있는 것은 Agent에게 맡길 수 있습니다.",

@@ -818,6 +818,7 @@ const de = {
             sudo: "BuckyOS auf diesem Computer gehört dem Administrator. Führen Sie Folgendes in einem Terminal aus:",
             vanished: "Der Vorgang endete ohne Ergebnis: {{detail}}",
             not_stopped: "BuckyOS läuft noch. Halten Sie es an und versuchen Sie es erneut.",
+            autostart_on: "Der automatische Start von BuckyOS auf diesem Computer lässt sich nicht abschalten, BuckyOS würde mittendrin wieder starten. Führen Sie das BuckyOS-Installationsprogramm erneut aus und versuchen Sie es dann noch einmal.",
             source_changed: "BuckyOS wurde während der Sicherung gestartet, oder seine Daten haben sich geändert. Diese Sicherung ist nicht verwendbar.",
             not_activated: "BuckyOS auf diesem Computer ist nicht aktiviert: Es gibt nichts zu sichern.",
             unportable: "Diese Dateinamen passen nicht auf jedes System (Windows, macOS, Linux). Benennen Sie sie in Files um oder löschen Sie sie, und sichern Sie dann erneut. Um die im Arbeitsbereich eines Agents kann sich der Agent kümmern.",

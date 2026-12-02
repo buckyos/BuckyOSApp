@@ -818,6 +818,7 @@ const fr = {
             sudo: "BuckyOS sur cet ordinateur appartient à l'administrateur. Lancez ceci dans un terminal :",
             vanished: "L'opération s'est terminée sans résultat : {{detail}}",
             not_stopped: "BuckyOS tourne encore. Arrêtez-le, puis réessayez.",
+            autostart_on: "Le démarrage automatique de BuckyOS sur cet ordinateur ne peut pas être désactivé : BuckyOS redémarrerait en cours de route. Relancez le programme d’installation de BuckyOS, puis réessayez.",
             source_changed: "BuckyOS a démarré, ou ses données ont changé, pendant la sauvegarde. Cette sauvegarde est inutilisable.",
             not_activated: "BuckyOS sur cet ordinateur n'est pas activé : il n'y a rien à sauvegarder.",
             unportable: "Ces noms de fichiers ne conviennent pas à tous les systèmes (Windows, macOS, Linux). Renommez-les ou supprimez-les dans Files, puis sauvegardez à nouveau. Pour ceux de l'espace de travail d'un Agent, demandez à l'Agent.",

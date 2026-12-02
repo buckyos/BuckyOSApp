@@ -807,6 +807,7 @@ export default {
             sudo: "這台電腦上的 BuckyOS 屬於管理員。請在終端機裡執行：",
             vanished: "操作沒有給出結果就結束了：{{detail}}",
             not_stopped: "BuckyOS 還在執行。先停止它再試。",
+            autostart_on: "這台電腦上 BuckyOS 的自動啟動關不掉，中途會被重新啟動。重新執行一次 BuckyOS 安裝程式後再試。",
             source_changed: "備份期間 BuckyOS 被啟動了，或者資料變了。這份備份不能用。",
             not_activated: "這台電腦上的 BuckyOS 沒有啟用，沒有可以備份的資料。",
             unportable: "下面這些檔名不是每種系統（Windows、macOS、Linux）都放得下。先在 Files 裡改名或刪除，再來備份；Agent 工作區裡的可以讓 Agent 處理。",

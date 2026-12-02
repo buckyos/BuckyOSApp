@@ -50,6 +50,8 @@ export interface ResultBase {
     node?: NodeInfo;
     unportable?: Unportable[];
     warnings?: string[];
+    /** With `not_stopped`: why the host's automatic start stayed on. */
+    autostart_left_on?: string;
 }
 
 export interface StatusResult extends ResultBase {

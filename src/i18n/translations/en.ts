@@ -862,6 +862,7 @@ export default {
             sudo: "BuckyOS on this computer belongs to the administrator. Run this in a terminal:",
             vanished: "The operation ended without a result: {{detail}}",
             not_stopped: "BuckyOS is still running. Stop it, then try again.",
+            autostart_on: "BuckyOS’s automatic start on this computer can’t be turned off, so it would start again partway through. Run the BuckyOS installer once more, then try again.",
             source_changed: "BuckyOS started, or its data changed, during the backup. This backup cannot be used.",
             not_activated: "BuckyOS on this computer is not activated: there is nothing to back up.",
             unportable: "These file names do not fit on every system (Windows, macOS, Linux). Rename or delete them in Files, then back up again. For those in an Agent's workspace, ask the Agent.",

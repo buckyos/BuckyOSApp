@@ -818,6 +818,7 @@ const es = {
             sudo: "BuckyOS en este equipo pertenece al administrador. Ejecuta esto en una terminal:",
             vanished: "La operación terminó sin resultado: {{detail}}",
             not_stopped: "BuckyOS sigue en marcha. Detenlo e inténtalo de nuevo.",
+            autostart_on: "No se puede desactivar el inicio automático de BuckyOS en este equipo, así que volvería a arrancar a mitad del proceso. Ejecuta de nuevo el instalador de BuckyOS e inténtalo otra vez.",
             source_changed: "BuckyOS se inició, o sus datos cambiaron, durante la copia. Esta copia no se puede usar.",
             not_activated: "BuckyOS en este equipo no está activado: no hay nada que copiar.",
             unportable: "Estos nombres de archivo no caben en todos los sistemas (Windows, macOS, Linux). Cámbialos o elimínalos en Files y vuelve a copiar. Los del espacio de trabajo de un Agent puede arreglarlos el Agent.",

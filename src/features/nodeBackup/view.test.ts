@@ -166,6 +166,13 @@ describe("the export", () => {
         expect(exportView(done<ExportResult>({ status: "cancelled", restarted: true }), false)).toMatchObject({ problem: { key: "node_backup.problem.cancelled" } });
         expect(exportView({ kind: "vanished", exit_code: 137, detail: "" }, false)).toMatchObject({ kind: "problem", service: null });
     });
+
+    it("tells an automatic start that cannot be turned off from a service still running", () => {
+        const left = exportView(done<ExportResult>({ status: "not_stopped", autostart_left_on: "schtasks exit=Some(1)", restarted: false }), true);
+        expect(left).toMatchObject({ kind: "problem", problem: { key: "node_backup.problem.autostart_on" } });
+        if (left.kind === "problem") text(left.problem);
+        expect(exportView(done<ExportResult>({ status: "not_stopped", restarted: false }), false)).toMatchObject({ problem: { key: "node_backup.problem.not_stopped" } });
+    });
 });
 
 describe("the restore and the reset", () => {
