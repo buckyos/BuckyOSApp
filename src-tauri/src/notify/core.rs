@@ -96,6 +96,10 @@ pub trait Host: Send + Sync {
     fn changed(&self, zone: &ZoneHandle, what: Changed);
     /// Whether the Zone's Message Hub is what the user looks at.
     fn messages_in_front(&self, zone: &ZoneHandle) -> bool;
+    /// Nobody needs what this connection reads now: it closes its stream and waits for `wake`.
+    fn resting(&self) -> bool {
+        false
+    }
     /// The message previews still waiting in the tray for this account and Zone.
     fn pending_messages(&self, _zone: &ZoneHandle) -> Vec<MessageRef> {
         Vec::new()
@@ -520,7 +524,7 @@ fn parse_items<T: serde::de::DeserializeOwned>(answer: &Value, key: &str) -> Vec
         .collect()
 }
 
-/// Runs until it is dropped. `wake` makes it read (and reconnect) now.
+/// Runs until it is dropped. `wake` makes it read (and reconnect) now, or rest when the host says so.
 pub fn run(
     host: Arc<dyn Host>,
     sessions: Arc<Sessions>,
@@ -532,6 +536,9 @@ pub fn run(
         let mut reader = Reader::new(host.clone(), sessions, stream, handle.clone());
         let mut backoff = Duration::from_secs(1);
         loop {
+            while host.resting() {
+                wake.notified().await;
+            }
             let started = Instant::now();
             // The stream first: it does not repeat what happened before it was open.
             let ended = match open_stream(&reader).await {
@@ -633,6 +640,9 @@ async fn listen(reader: &mut Reader, mut response: reqwest::Response, wake: &tok
                 }
             },
             _ = wake.notified() => {
+                if reader.host.resting() {
+                    return Ok(());
+                }
                 if heard.elapsed().is_ok_and(|silent| silent > pace.idle) {
                     return Err(ZoneError::Network("the stream went silent".into()));
                 }
@@ -718,6 +728,62 @@ mod tests {
             reader.poll(false).await.unwrap();
             assert_eq!(manager.has_recent(), keeps_alert);
         }
+    }
+
+    #[tokio::test]
+    async fn a_resting_connection_opens_nothing_until_it_is_woken() {
+        use crate::zone::session::tests::signed_in_fixture;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        #[derive(Default)]
+        struct Resting {
+            resting: AtomicBool,
+            states: std::sync::Mutex<Vec<ConnectionState>>,
+        }
+        impl Host for Resting {
+            fn load_seen(&self, _: &ZoneHandle) -> Seen {
+                Seen::default()
+            }
+            fn save_seen(&self, _: &ZoneHandle, _: &Seen) {}
+            fn labels(&self) -> Labels {
+                Labels::default()
+            }
+            fn state(&self, _: &ZoneHandle, state: ConnectionState) {
+                self.states.lock().unwrap().push(state);
+            }
+            fn counts(&self, _: &ZoneHandle, _: Summary, _: HashSet<String>) {}
+            fn changed(&self, _: &ZoneHandle, _: Changed) {}
+            fn messages_in_front(&self, _: &ZoneHandle) -> bool {
+                false
+            }
+            fn alerts(&self, _: &ZoneHandle, _: Vec<Alert>) {}
+            fn resting(&self) -> bool {
+                self.resting.load(Ordering::SeqCst)
+            }
+        }
+
+        let (_rpc, sessions, key) = signed_in_fixture().await;
+        let zone = ZoneHandle {
+            record: serde_json::from_value(json!({ "did": key.zone, "host": "bob.invalid", "source": "manual" })).unwrap(),
+            key,
+        };
+        let host = Arc::new(Resting { resting: AtomicBool::new(true), ..Resting::default() });
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let task = tokio::spawn(run(host.clone(), Arc::new(sessions), reqwest::Client::new(), zone, wake.clone()));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(host.states.lock().unwrap().is_empty(), "a resting connection tries nothing");
+
+        host.resting.store(false, Ordering::SeqCst);
+        wake.notify_one();
+        // Now it tries; the host does not exist, so it ends up waiting to reconnect.
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while host.states.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("it tried once woken");
+        task.abort();
     }
 
     #[test]

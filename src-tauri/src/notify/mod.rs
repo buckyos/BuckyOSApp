@@ -32,6 +32,10 @@ pub const ACTIVATE_EVENT: &str = "notify://activate";
 const STORE_FILE: &str = "notify.json";
 const SETTINGS_KEY: &str = "settings";
 const RECENT_ALERTS: usize = 20;
+/// How long the client is off the screen before its own connections rest; a file picker or a
+/// permission question is usually back sooner.
+#[cfg(any(mobile, test))]
+const REST_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +74,9 @@ struct Inner {
     labels: Labels,
     settings: Settings,
     sync_queued: bool,
+    /// Off the screen for a while (`shown`): the connections hold no stream.
+    resting: bool,
+    shown_changes: u64,
 }
 
 pub struct NotifyManager {
@@ -231,6 +238,47 @@ fn sync<R: Runtime>(app: &AppHandle<R>) {
     publish(app);
 }
 
+/// The client came onto the screen or left it (Android, iOS). There the system notifications come
+/// from the notification service, in a process of its own; the client's connections only keep the
+/// counts of its pages. So they close their streams once it has been away for `REST_AFTER`, and
+/// read at once when it is back. A service keeps the process (playing music) does not change that.
+#[cfg(any(mobile, test))]
+pub fn shown<R: Runtime>(app: &AppHandle<R>, shown: bool) {
+    let Some(manager) = app.try_state::<NotifyManager>() else { return };
+    let change = {
+        let mut inner = manager.lock();
+        inner.shown_changes += 1;
+        if shown {
+            inner.resting = false;
+        }
+        inner.shown_changes
+    };
+    if shown {
+        wake_all(app);
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(REST_AFTER).await;
+        rest_if_still_away(&app, change);
+    });
+}
+
+/// `change`: the client left the screen then, and has not come back since.
+#[cfg(any(mobile, test))]
+fn rest_if_still_away<R: Runtime>(app: &AppHandle<R>, change: u64) {
+    let Some(manager) = app.try_state::<NotifyManager>() else { return };
+    {
+        let mut inner = manager.lock();
+        if inner.shown_changes != change || inner.resting {
+            return;
+        }
+        inner.resting = true;
+    }
+    log::info!("[notify] the client is off the screen: its connections rest");
+    wake_all(app);
+}
+
 /// Reads again now: the network changed, the device woke up, a page acted on a notification.
 pub fn wake_all<R: Runtime>(app: &AppHandle<R>) {
     if let Some(manager) = app.try_state::<NotifyManager>() {
@@ -348,6 +396,10 @@ impl<R: Runtime> Host for ClientHost<R> {
     #[cfg(mobile)]
     fn messages_in_front(&self, zone: &ZoneHandle) -> bool {
         crate::content::mobile::is_app_focused(&self.app, &zone.key.zone, "messagehub")
+    }
+
+    fn resting(&self) -> bool {
+        self.app.state::<NotifyManager>().lock().resting
     }
 
     fn alerts(&self, zone: &ZoneHandle, alerts: Vec<Alert>) {
@@ -536,5 +588,31 @@ mod tests {
 
         assert!(!manager.remove_read_messages(&key, &previous));
         assert_eq!(manager.recent(), [newer]);
+    }
+
+    #[test]
+    fn connections_rest_only_when_the_client_stayed_away() {
+        let app = mock_builder()
+            .manage(NotifyManager { inner: Mutex::default(), stream: reqwest::Client::new() })
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let handle = app.handle();
+        let host = ClientHost { app: handle.clone() };
+        let changes = || handle.state::<NotifyManager>().lock().shown_changes;
+
+        shown(handle, false);
+        let left = changes();
+        assert!(!host.resting(), "not at once");
+        rest_if_still_away(handle, left);
+        assert!(host.resting());
+        shown(handle, true);
+        assert!(!host.resting(), "back on the screen at once");
+
+        // Away for a moment (a file picker): the earlier departure does not count.
+        shown(handle, false);
+        let brief = changes();
+        shown(handle, true);
+        rest_if_still_away(handle, brief);
+        assert!(!host.resting());
     }
 }

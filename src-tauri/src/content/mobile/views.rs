@@ -669,8 +669,9 @@ pub fn on_event(text: &str) {
             tell_front(app);
             spawn(async move {
                 crate::route::client::shown(resumed).await;
+                // Back on the screen this reads at once; away, the connections rest after a while.
+                crate::notify::shown(app, resumed);
                 if resumed {
-                    crate::notify::wake_all(app);
                     retry_front(app);
                 }
             });
