@@ -161,6 +161,80 @@ html[data-content-view] .shell {
     opacity: 0.45;
 }
 
+/* On iOS the capsule is the system's floating tab bar (Liquid Glass): over a content view its glass is drawn
+   natively under this page (`data-native-glass`) and the capsule draws only its content; elsewhere the CSS glass
+   gets the same light edge. A lens behind the tab shown slides to the next one, the tabs' glyphs are filled. */
+.tabbar.phone-nav[data-ios] {
+    border-color: color-mix(in srgb, #ffffff 16%, transparent);
+    background: color-mix(in srgb, var(--cp-surface-opaque) 58%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(190%);
+    backdrop-filter: blur(14px) saturate(190%);
+    box-shadow:
+        inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent),
+        inset 0 -1px 0 color-mix(in srgb, #ffffff 8%, transparent),
+        0 10px 30px color-mix(in srgb, var(--cp-shadow) 22%, transparent);
+}
+
+.tabbar.phone-nav[data-native-glass] {
+    border-color: transparent;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+.phone-nav-lens {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc((100% - 8px) / 5);
+    border-radius: 999px;
+    background: var(--cp-tab-active-bg);
+    transform: translateX(calc(var(--lens, 0) * 100%));
+    transition: transform 380ms cubic-bezier(0.3, 1.25, 0.5, 1);
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .phone-nav-lens {
+        transition: none;
+    }
+}
+
+.tabbar.phone-nav[data-ios] .tab {
+    gap: 1px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 13px;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.tabbar.phone-nav[data-ios] .tab::before {
+    display: none;
+}
+
+.tabbar.phone-nav[data-ios] .tab > span {
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tabbar.phone-nav[data-ios] .tab:active > span {
+    transform: scale(0.9);
+}
+
+.phone-nav[data-ios] .tab-plus > span {
+    width: 44px;
+    height: 44px;
+    box-shadow:
+        inset 0 1px 0 color-mix(in srgb, #ffffff 35%, transparent),
+        0 2px 10px color-mix(in srgb, var(--zone-mark, var(--cp-accent)) 35%, transparent);
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.phone-nav[data-ios] .tab-plus:active > span {
+    transform: scale(0.9);
+}
+
 /* The client's own pages under the floating tabs keep room at their end for them. */
 [data-mobile-shell] .shell[data-phone-nav] .shell-page-body {
     padding-bottom: calc(20px + max(var(--keyboard-inset-bottom), 76px + max(var(--mobile-system-bottom), 12px)));

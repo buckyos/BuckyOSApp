@@ -9,13 +9,15 @@ import { useKeyboardOpen } from "../../features/container/insets";
 import { clientRuntime } from "../../features/content/clientRuntime";
 import { overlays } from "../../features/content/mobileViews";
 import { navStepsAside, tabViewId, type PhoneTab } from "../../features/content/phoneTabs";
-import { useBlock } from "../../features/content/useOverlay";
+import { useBlock, useGlass } from "../../features/content/useOverlay";
 import { useRuntime } from "../../features/content/useRuntime";
 import { resetFeed, useMobileFeed } from "../../features/feed/mobileFeed";
 import { useCounts } from "../../features/notify/useUnread";
 import { useZones } from "../../features/zone/ZoneContext";
 import { useI18n } from "../../i18n";
+import { isIosShell } from "../../utils/platform";
 import { PHONE_PATHS } from "./paths";
+import { BellFill, GearFill, HouseFill, MessageFill, NewspaperFill } from "./tabGlyphs";
 import "../../features/container/container.css";
 
 /** Where the floating tabs are when they show: what the toasts stay above (`--phone-nav-offset`). */
@@ -47,7 +49,14 @@ function useScrolledAway(pathname: string, viewId: string | null): boolean {
     return viewId ? scrolls[viewId]?.hidden ?? false : own;
 }
 
-/** The phone's navigation: a floating glass capsule over the end of the page (proposals/mobile-app-frame §3.4). */
+type Glyph = React.FC<{ size?: number }>;
+
+/** The order of the capsule's places; the plus is the middle one. */
+const SLOTS = [PHONE_PATHS.home, PHONE_PATHS.messagehub, null, PHONE_PATHS.feed, PHONE_PATHS.settings] as const;
+
+/** The phone's navigation: a floating glass capsule over the end of the page (proposals/mobile-app-frame §3.4).
+ * On iOS it is the system's tab bar: Liquid Glass (drawn natively over a content view, `useGlass`), filled
+ * glyphs, and a lens that slides to the tab shown. */
 export const PhoneNav: React.FC = () => {
     const { t } = useI18n();
     const navigate = useNavigate();
@@ -60,10 +69,16 @@ export const PhoneNav: React.FC = () => {
     const tab = tabOf(pathname, mode);
     const viewId = tab && current ? tabViewId(current.did, tab) : null;
     const keyboard = useKeyboardOpen();
-    const { headers } = useRuntime();
+    const { headers, views, front } = useRuntime();
     const scrolledAway = useScrolledAway(pathname, viewId);
     const hidden = scrolledAway || keyboard || navStepsAside(tab, viewId ? headers[viewId] : undefined);
+    const ios = isIosShell();
+    // Over the tab's view (no app in front) a CSS blur sees nothing of it: iOS draws the glass below this page.
+    const overView = viewId !== null && !front && views.some((view) => view.id === viewId);
     useBlock(navRef, !hidden);
+    useGlass(navRef, "nav", overView && !hidden);
+    const isActive = (path: string) => pathname === path || (path === PHONE_PATHS.home && pathname === "/main");
+    const lens = SLOTS.findIndex((path) => path !== null && isActive(path));
 
     React.useEffect(() => {
         const root = document.documentElement;
@@ -73,8 +88,8 @@ export const PhoneNav: React.FC = () => {
         };
     }, [hidden]);
 
-    const item = (path: string, label: string, Icon: typeof House, badge = 0, onGo?: () => void) => {
-        const active = pathname === path || (path === PHONE_PATHS.home && pathname === "/main");
+    const item = (path: string, label: string, Icon: typeof House, Filled: Glyph, badge = 0, onGo?: () => void) => {
+        const active = isActive(path);
         return (
             <button
                 key={path}
@@ -91,7 +106,7 @@ export const PhoneNav: React.FC = () => {
                 }}
             >
                 <span className="tab-icon">
-                    <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+                    {ios ? <Filled size={22} /> : <Icon size={22} strokeWidth={1.8} aria-hidden="true" />}
                     {badge > 0 ? <span className="ui-badge">{badgeLabel(badge)}</span> : null}
                 </span>
                 <span className="tab-label">{label}</span>
@@ -105,12 +120,15 @@ export const PhoneNav: React.FC = () => {
             className="tabbar phone-nav"
             aria-label={t("tabs.label")}
             data-hidden={hidden || undefined}
+            data-ios={ios || undefined}
+            data-native-glass={(ios && overView) || undefined}
             inert={hidden || undefined}
             data-testid="phone-nav"
             onTransitionEnd={() => overlays.update()}
         >
-            {item(PHONE_PATHS.home, t("tabs.home"), House)}
-            {item(PHONE_PATHS.messagehub, t("phone.messages"), MessageCircle, unread)}
+            {ios && lens >= 0 ? <span className="phone-nav-lens" style={{ "--lens": lens } as React.CSSProperties} aria-hidden="true" /> : null}
+            {item(PHONE_PATHS.home, t("tabs.home"), House, HouseFill)}
+            {item(PHONE_PATHS.messagehub, t("phone.messages"), MessageCircle, MessageFill, unread)}
             <button
                 type="button"
                 className="tab-plus"
@@ -124,8 +142,15 @@ export const PhoneNav: React.FC = () => {
                     <Plus size={22} strokeWidth={2.2} aria-hidden="true" />
                 </span>
             </button>
-            {item(PHONE_PATHS.feed, t("phone.feed"), mode === "activity" ? Bell : Newspaper, open, () => current && pathname !== PHONE_PATHS.feed && resetFeed(current))}
-            {item(PHONE_PATHS.settings, t("tabs.setting"), Settings)}
+            {item(
+                PHONE_PATHS.feed,
+                t("phone.feed"),
+                mode === "activity" ? Bell : Newspaper,
+                mode === "activity" ? BellFill : NewspaperFill,
+                open,
+                () => current && pathname !== PHONE_PATHS.feed && resetFeed(current)
+            )}
+            {item(PHONE_PATHS.settings, t("tabs.setting"), Settings, GearFill)}
             {current ? <CreateSheet open={creating} zone={current} onClose={() => setCreating(false)} /> : null}
         </nav>
     );

@@ -43,7 +43,7 @@ struct GlassShape {
   let radius: CGFloat
 }
 
-/// The glass of the local pages' floating title row: a CSS `backdrop-filter` there cannot see the content view
+/// The glass of the local pages' floating title row and tab bar: a CSS `backdrop-filter` there cannot see the content view
 /// below, so the blur is drawn here, between the two, and the page draws only the icons and text over it.
 /// Liquid Glass from iOS 26, a thin material before. It takes no touches.
 final class GlassHost: UIView {
