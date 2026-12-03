@@ -4,6 +4,7 @@
 import {
     AppFrameHost,
     HEADER_V2_CAPABILITY,
+    HEADER_V3_CAPABILITY,
     type AppFrameMessage,
     type AppOpenReply,
     type FrameInit,
@@ -85,7 +86,7 @@ export class FrameHosts {
                 "app.open",
                 "beforeClose",
                 "back",
-                ...(this.options.formFactor === "mobile" ? ["header", HEADER_V2_CAPABILITY] : []),
+                ...(this.options.formFactor === "mobile" ? ["header", HEADER_V2_CAPABILITY, HEADER_V3_CAPABILITY] : []),
             ],
             ...(launch ? { launch } : {}),
             ...(insets ? { insets } : {}),

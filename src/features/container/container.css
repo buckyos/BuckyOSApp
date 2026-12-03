@@ -470,6 +470,18 @@ button.sys-title:active {
 .sys-title-line > svg {
     flex: none;
     color: var(--cp-muted);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The page's panel is down: the arrow points up. */
+.sys-title-line > svg[data-open] {
+    transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sys-title-line > svg {
+        transition: none;
+    }
 }
 
 .sys-title-text {
@@ -662,6 +674,37 @@ button.sys-title:active {
     font: inherit;
     font-size: 14px;
     outline: none;
+}
+
+/* The page's button at the end of the address row: an icon in a circle, or its label. */
+.sys-address-action {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    max-width: 40%;
+    height: 32px;
+    margin-right: -6px;
+    padding: 0 10px;
+    border-radius: 999px;
+    color: var(--cp-text);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.sys-address-action[data-icon] {
+    width: 32px;
+    padding: 0;
+}
+
+.sys-address-action > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sys-address-action:active {
+    background: var(--ui-pressed);
 }
 
 /* The pill is the field: no ring of a form's input inside it. */

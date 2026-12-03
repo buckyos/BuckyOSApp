@@ -235,9 +235,6 @@ impl ZoneManager {
         if label.starts_with("aiws-") {
             return Some(LaunchTarget::Service("aiworkspace".into()));
         }
-        if label == "reflow" {
-            return Some(LaunchTarget::Service("nfs-server".into()));
-        }
         let list = self
             .sessions
             .call(&handle.key, handle.host(), "control-panel", "apps.list", json!({}))

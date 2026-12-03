@@ -37,7 +37,7 @@ describe("frame hosts", () => {
         hosts.setInsets(view.id, { top: 104, bottom: 110 });
         hello();
         const init = sent[0].payload.payload;
-        expect(init.shellCapabilities).toEqual(expect.arrayContaining(["header", "header.v2"]));
+        expect(init.shellCapabilities).toEqual(expect.arrayContaining(["header", "header.v2", "header.v3"]));
         expect(init.insets).toEqual({ top: 104, bottom: 110 });
         hosts.setInsets(view.id, { top: 104, bottom: 110 });
         hosts.setInsets(view.id, { top: 52, bottom: 110 });
@@ -48,6 +48,23 @@ describe("frame hosts", () => {
         hosts.headerEvent(view.id, { kind: "address", value: "example.org" });
         await delivered();
         expect(sent.at(-1)?.payload).toMatchObject({ type: "header.event", payload: { kind: "address", value: "example.org" } });
+    });
+
+    it("on a phone take a title panel and an address row's action, and tell the page when they are pressed", async () => {
+        const onHeader = vi.fn();
+        const { hosts, sent, message, hello } = setup({ formFactor: "mobile", container: "mobile-app", onHeader });
+        hello();
+        const action = { id: "add", label: "Give a task", icon: "plus" };
+        message("header.set", { title: "Agent", title_panel: { open: true }, second_row: { kind: "address", value: "a.example", action } });
+        expect(onHeader).toHaveBeenLastCalledWith(view, { title: "Agent", title_panel: { open: true }, second_row: { kind: "address", value: "a.example", action } });
+        hosts.headerEvent(view.id, { kind: "title" });
+        hosts.headerEvent(view.id, { kind: "address_action", id: "add" });
+        await delivered();
+        await delivered();
+        expect(sent.filter((entry) => entry.payload.type === "header.event").map((entry) => entry.payload.payload)).toEqual([
+            { kind: "title" },
+            { kind: "address_action", id: "add" },
+        ]);
     });
 
     it("answer a page's hello with what the client knows about the view", () => {

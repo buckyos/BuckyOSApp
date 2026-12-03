@@ -1,13 +1,15 @@
 // The phone's one title row (buckyos proposals/mobile-app-frame §3): drawn by the client over an app's
 // content view, a tab's view or one of its own pages, from the shared model (`@buckyos-desktop/appframe`).
 //   ( avatar | back · list? )      title ▾ / subtitle      ( search? · more · minimize )   + second row
+// The title opens the page's title menu, or only tells the page when it pulls down a panel of its own; an address
+// row may end with a button of the page's.
 // The left buttons share one capsule when there are two, the right ones always do; the title is centred.
 // `immersive` floats its controls (glass) over the content, which starts at the top of the screen; the
 // parts that take touches are kept from the content view below (`useBlock`), and over a content view on
 // iOS their glass is drawn natively under this page (`useGlass`). `standard` is one opaque block.
 import React from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Globe, Lock, Minus, PanelLeft, Search, X } from "lucide-react";
-import type { HeaderEvent, HeaderSecondRow } from "buckyos/app-frame";
+import type { HeaderAction, HeaderEvent, HeaderSecondRow } from "buckyos/app-frame";
 import type { HeaderMenuEntry, HeaderModel } from "@buckyos-desktop/appframe/header.ts";
 import { Avatar } from "../../components/ui/Avatar";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
@@ -17,7 +19,7 @@ import { overlays } from "../content/mobileViews";
 import { useBack, useBlock, useGlass } from "../content/useOverlay";
 import { isIosShell } from "../../utils/platform";
 import { useAccountAvatar } from "../zone/accountAvatar";
-import { headerIcon } from "./headerIcons";
+import { hasHeaderIcon, headerIcon } from "./headerIcons";
 import { systemDrawer } from "./drawer";
 import "./container.css";
 
@@ -255,10 +257,28 @@ function SecondRow({
                             setAddress(row.value);
                         }}
                     />
+                    {row.action ? <AddressAction action={row.action} onEvent={onEvent} /> : null}
                     {row.loading ? <span className="sys-progress" aria-hidden="true" /> : null}
                 </form>
             )}
         </div>
+    );
+}
+
+/** The page's button at the end of the address row: its icon alone when the client has it, else its label. */
+function AddressAction({ action, onEvent }: { action: HeaderAction; onEvent: (event: HeaderEvent) => void }) {
+    const icon = hasHeaderIcon(action.icon);
+    return (
+        <button
+            type="button"
+            className="sys-address-action"
+            data-icon={icon || undefined}
+            aria-label={icon ? action.label : undefined}
+            onClick={() => onEvent({ kind: "address_action", id: action.id })}
+            data-testid="header-address-action"
+        >
+            {icon ? headerIcon(action.icon, 19) : <span>{action.label}</span>}
+        </button>
     );
 }
 
@@ -292,6 +312,8 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
     const capsuleCount = (model.search !== null ? 1 : 0) + (model.menu.length > 0 ? 1 : 0) + (minimize ? 1 : 0);
     const capsule = !searchOpen && capsuleCount > 0;
     const subtitle = [model.zone?.name, model.subtitle].filter(Boolean).join(" · ");
+    const { titlePanel } = model;
+    const titleOpens = model.titleMenu.length > 0 || titlePanel !== null;
 
     React.useLayoutEffect(() => {
         const header = headerRef.current;
@@ -344,7 +366,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                 <span className="sys-title-text" data-testid="header-title">
                     {model.title}
                 </span>
-                {model.titleMenu.length > 0 ? <ChevronDown size={16} aria-hidden="true" /> : null}
+                {titleOpens ? <ChevronDown size={16} aria-hidden="true" data-open={titlePanel?.open || undefined} /> : null}
             </span>
             {subtitle ? (
                 <span className="sys-subtitle" data-testid="header-subtitle">
@@ -407,16 +429,17 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                                 ) : null}
                             </Blocked>
                         </span>
-                        {titleBody && model.titleMenu.length > 0 ? (
+                        {titleBody && titleOpens ? (
                             <Blocked
                                 overView={floating}
                                 glass="title"
                                 as="button"
                                 type="button"
                                 className="sys-title sys-glass"
-                                aria-haspopup="menu"
-                                aria-expanded={titleAt !== null}
-                                onClick={(event) => setTitleAt(at(event, "left"))}
+                                aria-haspopup={titlePanel ? undefined : "menu"}
+                                aria-expanded={titlePanel ? titlePanel.open : titleAt !== null}
+                                data-panel={titlePanel ? (titlePanel.open ? "open" : "closed") : undefined}
+                                onClick={(event) => (titlePanel ? onEvent({ kind: "title" }) : setTitleAt(at(event, "left")))}
                                 data-testid="header-title-button"
                             >
                                 {titleBody}
