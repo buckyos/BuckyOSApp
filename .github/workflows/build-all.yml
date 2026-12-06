@@ -11,6 +11,10 @@ on:
         default: '1'
         type: string
 
+concurrency:
+  group: build-all-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   prepare-version:
     runs-on: ubuntu-latest
