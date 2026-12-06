@@ -38,6 +38,7 @@ const DidFlowRoutes: React.FC = () => {
         didInfo,
         registrationMaterial,
         registrationPhase,
+        region,
         importCandidates,
         error,
         loading,
@@ -127,6 +128,7 @@ const DidFlowRoutes: React.FC = () => {
                             setAvatarSeed={setAvatarSeed}
                             registrationMaterial={registrationMaterial}
                             registrationPhase={registrationPhase}
+                            region={region}
                             password={password}
                             setPassword={setPassword}
                             confirmPassword={confirmPassword}

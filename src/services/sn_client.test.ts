@@ -41,6 +41,21 @@ describe("SN auth.register request", () => {
         });
         expect(request).not.toHaveProperty("initial_documents.owner");
         expect(request).not.toHaveProperty("public_key");
+        expect(request).not.toHaveProperty("region");
+    });
+
+    it("names the region whose relay the account gets", () => {
+        const input = {
+            name: "alice0001",
+            email: "alice@example.com",
+            passwordHash: "hash",
+            activeCode: "code",
+            requestId: "sn:register:alice0001",
+            assetOwner: "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+            ownerDocument: {} as Parameters<typeof buildSnRegisterRequest>[0]["ownerDocument"],
+        };
+        expect(buildSnRegisterRequest({ ...input, region: "us" }).region).toBe("us");
+        expect(buildSnRegisterRequest({ ...input, region: null })).not.toHaveProperty("region");
     });
 });
 

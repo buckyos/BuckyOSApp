@@ -52,6 +52,7 @@
     "allow-sign-json-with-active-did",
     "allow-local-ipv4-list",
     "allow-scan-device-batch",
+    "allow-probe-sn-region",
     "allow-resolve-did",
     "allow-get-service-endpoints",
     "allow-zone-list",

@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "sign_json_with_active_did",
     "local_ipv4_list",
     "scan_device_batch",
+    "probe_sn_region",
     "resolve_did",
     "get_service_endpoints",
     "zone_list",

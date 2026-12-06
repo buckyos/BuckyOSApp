@@ -6,6 +6,10 @@ import { checkSnActiveCode, checkSnUsername, isLocallyValidEmail } from "../../s
 import { isLocallyValidSnUsername, normalizeSnUsername } from "../../features/sn/snUsername";
 import type { RegistrationMaterial, RegistrationPhase } from "../../features/did/types";
 import { avatarDisplayUrl } from "../../features/did/ownerDocument";
+import { Button } from "../../components/ui/Button";
+import { Select } from "../../components/ui/Field";
+import { AUTO_REGION, regionLatency } from "../../features/sn/snRegion";
+import type { SnRegion } from "../../features/sn/useSnRegion";
 
 interface BindSnProps {
     snName: string;
@@ -18,6 +22,7 @@ interface BindSnProps {
     setAvatarSeed: (value: string) => void;
     registrationMaterial: RegistrationMaterial | null;
     registrationPhase: RegistrationPhase;
+    region: SnRegion;
     password: string;
     setPassword: (value: string) => void;
     confirmPassword: string;
@@ -75,6 +80,7 @@ const BindSn: React.FC<BindSnProps> = ({
     setAvatarSeed,
     registrationMaterial,
     registrationPhase,
+    region,
     password,
     setPassword,
     confirmPassword,
@@ -170,6 +176,27 @@ const BindSn: React.FC<BindSnProps> = ({
             setCheckingCode(false);
         };
     }, [activeCode, t]);
+
+    const { measure } = region;
+    React.useEffect(() => measure(), [measure]);
+
+    const regionName = (id: string) => {
+        const name = t(`sn.region_name_${id}`);
+        return name.startsWith("sn.") ? id : name;
+    };
+    const describeRegion = (id: string) => {
+        const latency = regionLatency(region.result, id);
+        return latency === null ? regionName(id) : `${regionName(id)} · ${latency} ms`;
+    };
+    const regionIds = (region.result?.regions ?? []).map((item) => item.region_id);
+    if (region.preference !== AUTO_REGION && !regionIds.includes(region.preference)) regionIds.push(region.preference);
+    const regionStatus = region.running
+        ? t("sn.region_measuring")
+        : region.preference !== AUTO_REGION
+          ? t("sn.region_chosen", { region: describeRegion(region.preference) })
+          : region.result?.region
+            ? t("sn.region_nearest", { region: describeRegion(region.result.region) })
+            : t("sn.region_unmeasured");
 
     const trimmedEmail = email.trim();
     const canSubmit =
@@ -313,6 +340,32 @@ const BindSn: React.FC<BindSnProps> = ({
                         disabled={loading}
                     />
                     {confirmPassword.length > 0 && password !== confirmPassword ? <ErrorHint message={t("common.error.passwords_mismatch")} /> : null}
+                </Field>
+
+                <Field label={t("sn.region_label")}>
+                    <div className="region-field">
+                        <Select
+                            value={region.preference}
+                            onChange={(event) => region.choose(event.target.value)}
+                            aria-label={t("sn.region_label")}
+                            disabled={loading}
+                        >
+                            <option value={AUTO_REGION}>{t("sn.region_auto")}</option>
+                            {regionIds.map((id) => (
+                                <option key={id} value={id}>
+                                    {describeRegion(id)}
+                                </option>
+                            ))}
+                        </Select>
+                    </div>
+                    <div className="region-status">
+                        <p className="field-hint" role="status">{regionStatus}</p>
+                        {region.running ? null : (
+                            <Button size="sm" variant="ghost" onClick={() => region.measure(true)} disabled={loading}>
+                                {t("sn.region_measure_again")}
+                            </Button>
+                        )}
+                    </div>
                 </Field>
 
                 <Field label={t("sn.invite_label")}>

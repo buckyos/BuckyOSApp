@@ -68,6 +68,8 @@ export interface SnRegisterInput {
     requestId: string;
     assetOwner: string;
     ownerDocument: OwnerDocument;
+    /** The region whose relay the new account gets; without one the SN picks a relay itself. */
+    region?: string | null;
 }
 
 export interface SnRegisterResult {
@@ -87,6 +89,7 @@ export function buildSnRegisterRequest(input: SnRegisterInput): sn.SnAuthRegiste
         request_id: input.requestId,
         asset_owner: input.assetOwner,
         owner_config: input.ownerDocument,
+        ...(input.region ? { region: input.region } : {}),
     };
 }
 

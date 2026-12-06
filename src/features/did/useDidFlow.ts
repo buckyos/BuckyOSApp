@@ -26,6 +26,8 @@ import { findBnsIdentitiesForMaterial } from "../../services/bns_client";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useDidContext } from "./DidContext";
 import { isLocallyValidSnUsername, normalizeSnUsername } from "../sn/snUsername";
+import { AUTO_REGION } from "../sn/snRegion";
+import { useSnRegion } from "../sn/useSnRegion";
 import {
     buildOwnerDocument,
     serializeOwnerDocumentForRegistration,
@@ -102,6 +104,7 @@ export function useDidFlow() {
     const [loading, setLoading] = useState(false);
     const registrationAttemptRef = useRef<RegistrationAttempt | null>(null);
     const pendingImportRef = useRef<PendingImport | null>(null);
+    const region = useSnRegion();
 
     const clearCreateFlowSensitiveState = () => {
         setPassword("");
@@ -116,6 +119,7 @@ export function useDidFlow() {
         setRegistrationMaterial(null);
         setRegistrationPhase("idle");
         setImportCandidates([]);
+        region.choose(AUTO_REGION);
         registrationAttemptRef.current = null;
         pendingImportRef.current = null;
     };
@@ -263,6 +267,7 @@ export function useDidFlow() {
                 material
             );
 
+            const selectedRegion = await region.resolve();
             setRegistrationPhase("submitting");
             const passwordHash = buckyos.hashPassword(normalizedName, password);
             await registerSnIdentity({
@@ -273,6 +278,7 @@ export function useDidFlow() {
                 requestId: attempt.requestId,
                 assetOwner: attempt.material.evm_address,
                 ownerDocument: attempt.ownerDocument,
+                region: selectedRegion,
             });
 
             const createdDid = await invoke<DidInfo>("create_did", {
@@ -482,6 +488,7 @@ export function useDidFlow() {
         setConfirmedMnemonic,
         registrationMaterial,
         registrationPhase,
+        region,
         importCandidates,
         didInfo,
         error,
