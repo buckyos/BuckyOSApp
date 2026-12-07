@@ -91,11 +91,20 @@ describe("what inspect says about a backup", () => {
                 "node_backup.problem.too_new",
             ],
             [done({ status: "unsupported_schema", module: "msg-center", reason: "schema 3 is too old" }), "node_backup.problem.unsupported"],
+            [
+                done({
+                    status: "unsupported_schema",
+                    module: "msg-center",
+                    reason: "the backup was made by a pre-release build of BuckyOS; the official release cannot restore it",
+                    modules: [{ id: "msg-center", source: "12", local: "13", action: "unsupported", reason: "the backup was made by a pre-release build of BuckyOS; the official release cannot restore it" }],
+                }),
+                "node_backup.problem.pre_release_backup",
+            ],
             [done({ status: "owner_mismatch" }), "node_backup.problem.owner_mismatch"],
             [done({ status: "environment_mismatch", reason: "bns_host differs" }), "node_backup.problem.network"],
             [inspected({ backup: { ...backup, level: "identity" } }), "node_backup.problem.identity_only"],
             [inspected({ restorable: false, reason: "no room" }), "node_backup.problem.not_restorable"],
-            [{ kind: "upgrade_required", detail: "unrecognized subcommand" }, "node_backup.problem.upgrade"],
+            [{ kind: "upgrade_required", detail: "unrecognized subcommand" }, "node_backup.problem.pre_release"],
             [{ kind: "not_installed", root: "C:\\buckyos" }, "node_backup.problem.not_installed"],
             [{ kind: "busy", op: "export" }, "node_backup.problem.busy"],
             [{ kind: "vanished", exit_code: null, detail: "killed" }, "node_backup.problem.vanished"],
@@ -167,6 +176,16 @@ describe("the export", () => {
         expect(exportView({ kind: "vanished", exit_code: 137, detail: "" }, false)).toMatchObject({ kind: "problem", service: null });
     });
 
+    it("tells data a release cannot read by node_updater's advice, or else by its reason", () => {
+        const refused = (extra: Partial<ExportResult>) => planView(done<ExportResult>({ status: "unsupported_schema", recovery: "unchanged", ...extra }));
+        const preRelease = refused({ area: "etc/start_config.json", reason: "start configuration at its pre-release location" });
+        expect(preRelease).toMatchObject({ kind: "problem", problem: { key: "node_backup.problem.pre_release" } });
+        if (preRelease.kind === "problem") expect(text(preRelease.problem)).toContain("Uninstall BuckyOS completely");
+        expect(refused({ advice: "uninstall_pre_release", reason: "schema 3" })).toMatchObject({ problem: { key: "node_backup.problem.pre_release" } });
+        expect(refused({ advice: "upgrade_buckyos", reason: "schema 99" })).toMatchObject({ problem: { key: "node_backup.problem.too_new" } });
+        expect(refused({ advice: "upgrade_buckyos", reason: "written by a pre-release build" })).toMatchObject({ problem: { key: "node_backup.problem.too_new" } });
+    });
+
     it("tells an automatic start that cannot be turned off from a service still running", () => {
         const left = exportView(done<ExportResult>({ status: "not_stopped", autostart_left_on: "schtasks exit=Some(1)", restarted: false }), true);
         expect(left).toMatchObject({ kind: "problem", problem: { key: "node_backup.problem.autostart_on" } });
@@ -189,6 +208,12 @@ describe("the restore and the reset", () => {
             rolledBack: true,
         });
         expect(restoreView(done({ status: "migration_failed", recovery: "incomplete", reason: "x" }))).toMatchObject({ kind: "problem", rolledBack: false });
+        expect(restoreView(done({ status: "unsupported_schema", recovery: "unchanged", reason: "the backup was made by a pre-release build of BuckyOS" }))).toMatchObject({
+            kind: "problem",
+            problem: { key: "node_backup.problem.pre_release_backup" },
+            rolledBack: true,
+        });
+        expect(restoreView({ kind: "upgrade_required", detail: "" })).toMatchObject({ problem: { key: "node_backup.problem.pre_release" } });
     });
 
     it("says where the identity files went", () => {
@@ -265,8 +290,8 @@ describe("the node and what was left unfinished", () => {
         expect(view.problem?.key).toBe("node_backup.problem.locked");
     });
 
-    it("asks for an upgrade of an older BuckyOS", () => {
-        expect(statusView(status({ kind: "upgrade_required", detail: "", last_backup: null })).problem?.key).toBe("node_backup.problem.upgrade");
+    it("tells that a BuckyOS without these commands is a pre-release build", () => {
+        expect(statusView(status({ kind: "upgrade_required", detail: "", last_backup: null })).problem?.key).toBe("node_backup.problem.pre_release");
     });
 });
 

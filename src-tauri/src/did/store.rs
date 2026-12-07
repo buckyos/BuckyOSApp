@@ -14,7 +14,8 @@ pub const NETWORK: bitcoin::Network = bitcoin::Network::Bitcoin;
 pub const STORE_KEY: &str = "vault";
 const DID_PREFIX: &str = "did:bk:1:";
 const VAULT_VERSION: u32 = 2;
-const SN_USERNAME_MIGRATION_VERSION: u32 = 2;
+/// What to do about a vault written by a build before the first official release.
+const PRE_RELEASE_DATA_HINT: &str = "Incompatible data: it was written by a pre-release build of BuckyOS. Uninstall BuckyOS completely, including its data, then install the official release.";
 
 pub fn new_did_id() -> String {
     format!("{}{}", DID_PREFIX, Ulid::new())
@@ -59,50 +60,6 @@ impl StoredDid {
             .as_ref()
             .and_then(|status| status.username.clone())
             .filter(|name| !name.trim().is_empty())
-            .or_else(|| self.recover_sn_username())
-    }
-
-    fn recover_sn_username(&self) -> Option<String> {
-        let owner_document = self.owner_document.as_ref()?;
-        let value: serde_json::Value = serde_json::from_str(owner_document).ok()?;
-        let name = value.get("name")?.as_str()?.trim();
-        let normalized_name = name.to_ascii_lowercase();
-        let owner_did = value.get("id")?.as_str()?.trim();
-
-        if name.is_empty()
-            || name != normalized_name
-            || owner_did != format!("did:bns:{normalized_name}")
-        {
-            return None;
-        }
-
-        Some(normalized_name)
-    }
-
-    fn migrate_legacy_sn_status(&mut self) -> bool {
-        let has_username = self
-            .sn_status
-            .as_ref()
-            .and_then(|status| status.username.as_deref())
-            .is_some_and(|username| !username.trim().is_empty());
-        if has_username {
-            return false;
-        }
-
-        let Some(username) = self.recover_sn_username() else {
-            return false;
-        };
-
-        match &mut self.sn_status {
-            Some(status) => status.username = Some(username),
-            None => {
-                self.sn_status = Some(SnStatusInfo {
-                    username: Some(username),
-                    zone_config: None,
-                });
-            }
-        }
-        true
     }
 
     pub fn to_info(&self) -> DidInfo {
@@ -150,29 +107,6 @@ impl VaultStore {
         let active = self.active_did.as_ref()?;
         self.dids.iter().find(|did| &did.id == active).map(StoredDid::account)
     }
-
-    fn migrate_to_current(&mut self) -> bool {
-        let mut changed = false;
-        if self.version < SN_USERNAME_MIGRATION_VERSION {
-            changed = self.migrate_legacy_sn_statuses();
-        }
-        if self.version < VAULT_VERSION {
-            self.version = VAULT_VERSION;
-            changed = true;
-        }
-        changed
-    }
-
-    fn migrate_legacy_sn_statuses(&mut self) -> bool {
-        self.dids.iter_mut().fold(false, |migrated, did| {
-            did.migrate_legacy_sn_status() || migrated
-        })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn mark_legacy_for_test(&mut self) {
-        self.version = SN_USERNAME_MIGRATION_VERSION - 1;
-    }
 }
 
 impl Default for VaultStore {
@@ -202,14 +136,16 @@ pub fn load_vault<R: Runtime>(store: &AppStore<R>) -> CommandResult<VaultStore> 
         Err(err) => return Err(CommandErrors::store_unavailable(err.to_string())),
     }
 
-    let mut vault = match store.get(STORE_KEY) {
+    let vault = match store.get(STORE_KEY) {
         Some(value) => serde_json::from_value::<VaultStore>(value)
             .map_err(|e| CommandErrors::vault_corrupted(e.to_string())),
         None => Ok(VaultStore::default()),
     }?;
-
-    if vault.migrate_to_current() {
-        write_vault(store, &vault)?;
+    if vault.version < VAULT_VERSION {
+        return Err(CommandErrors::vault_corrupted(format!(
+            "vault: found version {}, expected {VAULT_VERSION}. {PRE_RELEASE_DATA_HINT}",
+            vault.version
+        )));
     }
 
     Ok(vault)
@@ -217,20 +153,17 @@ pub fn load_vault<R: Runtime>(store: &AppStore<R>) -> CommandResult<VaultStore> 
 
 /// Writes the vault; the remembered active account is read again afterwards.
 pub fn save_vault<R: Runtime>(app_handle: &AppHandle<R>, store: &AppStore<R>, vault: &VaultStore) -> CommandResult<()> {
-    let saved = write_vault(store, vault);
+    let saved = serde_json::to_value(vault)
+        .map_err(|e| CommandErrors::vault_corrupted(e.to_string()))
+        .and_then(|value| {
+            store.set(STORE_KEY.to_string(), value);
+            store
+                .save()
+                .map_err(|e| CommandErrors::store_unavailable(e.to_string()))
+        });
     // Also when saving failed: the store in memory has the new vault.
     remembered(app_handle).writes.fetch_add(1, Ordering::AcqRel);
     saved
-}
-
-/// Without telling the remembered account: for a migration, which leaves the account as it was.
-fn write_vault<R: Runtime>(store: &AppStore<R>, vault: &VaultStore) -> CommandResult<()> {
-    let value =
-        serde_json::to_value(vault).map_err(|e| CommandErrors::vault_corrupted(e.to_string()))?;
-    store.set(STORE_KEY.to_string(), value);
-    store
-        .save()
-        .map_err(|e| CommandErrors::store_unavailable(e.to_string()))
 }
 
 /// The active account as last read, and how many writes of the vault there had been before.

@@ -34,7 +34,7 @@ export function outcomeProblem(outcome: Outcome): Problem | null {
         case "not_installed":
             return { key: "node_backup.problem.not_installed" };
         case "upgrade_required":
-            return { key: "node_backup.problem.upgrade" };
+            return { key: "node_backup.problem.pre_release" };
         case "needs_sudo":
             return { key: "node_backup.problem.sudo", command: outcome.command };
         case "vanished":
@@ -49,11 +49,22 @@ export function unportableLines(list: readonly Unportable[] | undefined): string
     });
 }
 
+/** Whether node_updater refused the data for this reason, by its advice or else by the reasons it gave. */
+function refusedFor(result: InspectResult | ResultBase, advice: ResultBase["advice"], reason: RegExp): boolean {
+    if (result.status !== "unsupported_schema") return false;
+    if (result.advice) return result.advice === advice;
+    const modules = "modules" in result ? result.modules ?? [] : [];
+    return modules.some((check) => check.action === "unsupported" && reason.test(check.reason)) || reason.test(result.reason ?? "");
+}
+
 /** A backup made by a newer BuckyOS than this one: upgrading here is the way. */
 export function tooNew(result: InspectResult | ResultBase): boolean {
-    if (result.status !== "unsupported_schema") return false;
-    const modules = "modules" in result ? result.modules ?? [] : [];
-    return modules.some((check) => check.action === "unsupported" && /newer/i.test(check.reason)) || /newer/i.test(result.reason ?? "");
+    return refusedFor(result, "upgrade_buckyos", /newer/i);
+}
+
+/** Data written by a build before the first official release, which no release reads. */
+export function preRelease(result: InspectResult | ResultBase): boolean {
+    return refusedFor(result, "uninstall_pre_release", /pre-release/i);
 }
 
 /** Why a result is not a success; null for one that is. */
@@ -83,9 +94,9 @@ export function resultProblem(result: ResultBase): Problem | null {
         case "environment_mismatch":
             return { key: "node_backup.problem.network", params: { reason } };
         case "unsupported_schema":
-            return tooNew(result)
-                ? { key: "node_backup.problem.too_new" }
-                : { key: "node_backup.problem.unsupported", params: { module: result.module ?? "", reason } };
+            if (tooNew(result)) return { key: "node_backup.problem.too_new" };
+            if (preRelease(result)) return { key: "node_backup.problem.pre_release" };
+            return { key: "node_backup.problem.unsupported", params: { module: result.module ?? "", reason } };
         case "no_space":
             return { key: "node_backup.problem.no_space", params: { reason } };
         case "io_failed":
@@ -103,9 +114,15 @@ export function problemOf(outcome: Outcome): Problem | null {
     return outcomeProblem(outcome) ?? (outcome.kind === "done" ? resultProblem(outcome.result) : null);
 }
 
-/** Restoring, names that do not fit are those this computer's system cannot store. */
+/** Restoring, names that do not fit are those this computer's system cannot store, and pre-release data is the backup's. */
+const RESTORE_KEYS: Record<string, string> = {
+    "node_backup.problem.unportable": "node_backup.problem.unportable_here",
+    "node_backup.problem.pre_release": "node_backup.problem.pre_release_backup",
+};
+
 function restoreProblem(problem: Problem | null): Problem | null {
-    return problem?.key === "node_backup.problem.unportable" ? { ...problem, key: "node_backup.problem.unportable_here" } : problem;
+    const key = problem && RESTORE_KEYS[problem.key];
+    return problem && key ? { ...problem, key } : problem;
 }
 
 /** Phases node_updater names in its progress lines; others are shown as they come. */
@@ -250,7 +267,7 @@ export function inspectView(outcome: Outcome<InspectResult>, pending: Pending = 
 export type RestoreView = { kind: "done"; started: boolean; warnings: string[] } | { kind: "problem"; problem: Problem; rolledBack: boolean };
 
 export function restoreView(outcome: Outcome<ImportResult>): RestoreView {
-    const problem = restoreProblem(problemOf(outcome));
+    const problem = outcomeProblem(outcome) ?? (outcome.kind === "done" ? restoreProblem(resultProblem(outcome.result)) : null);
     if (problem || outcome.kind !== "done") {
         const recovery = outcome.kind === "done" ? outcome.result.recovery : undefined;
         return { kind: "problem", problem: problem ?? { key: "node_backup.problem.failed" }, rolledBack: recovery === "rolled_back" || recovery === "unchanged" };

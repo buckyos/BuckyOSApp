@@ -52,6 +52,8 @@ export interface ResultBase {
     warnings?: string[];
     /** With `not_stopped`: why the host's automatic start stayed on. */
     autostart_left_on?: string;
+    /** With `unsupported_schema`: what the user should do about data this BuckyOS cannot read. */
+    advice?: "uninstall_pre_release" | "upgrade_buckyos";
 }
 
 export interface StatusResult extends ResultBase {

@@ -63,7 +63,8 @@ pub enum Outcome {
     Busy { op: Op },
     /// No BuckyOS on this computer: its root does not exist.
     NotInstalled { root: String },
-    /// The BuckyOS here has no node_updater, or one without these subcommands.
+    /// The BuckyOS here has no node_updater, or one without these subcommands: a build from before
+    /// the first official release, whose data no release reads.
     UpgradeRequired { detail: String },
     /// Linux: this user cannot write the root; the command to run in a terminal instead.
     NeedsSudo { command: String },
@@ -205,8 +206,8 @@ pub fn run(ticket: &Ticket, exe: &Path, args: &[OsString], result: &Path, mut pr
     finish(result, status.and_then(|status| status.code()), &stderr)
 }
 
-/// The result file is the answer; without one, an argument parser's complaint means an older
-/// node_updater.
+/// The result file is the answer; without one, an argument parser's complaint means a node_updater
+/// from before the first official release.
 pub fn finish(result: &Path, exit_code: Option<i32>, stderr: &str) -> Outcome {
     let written = std::fs::read(result).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
     let _ = std::fs::remove_file(result);
@@ -379,7 +380,7 @@ exit 0"#
     }
 
     #[test]
-    fn an_older_node_updater_asks_for_an_upgrade() {
+    fn a_node_updater_without_these_subcommands_is_a_pre_release_build() {
         let fake = Fake::new(
             r#"echo "error: unrecognized subcommand '$1'" >&2
 echo '' >&2

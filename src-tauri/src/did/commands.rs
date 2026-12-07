@@ -1165,7 +1165,7 @@ mod tests {
     }
 
     #[test]
-    fn test_import_did_persists_sn_username_and_migrates_legacy_record() {
+    fn test_import_did_persists_sn_username_and_refuses_a_pre_release_vault() {
         let _guard = STORE_TEST_LOCK.lock().unwrap();
         let app = test_app();
         let app_handle = app.handle();
@@ -1185,29 +1185,22 @@ mod tests {
             Some("import_user")
         );
 
+        // A vault written before the first official release: version 1, no SN user name.
         let store = open_store(app_handle).unwrap();
-        let mut legacy_vault = load_vault(&store).unwrap();
-        legacy_vault.dids[0].sn_status = None;
-        legacy_vault.mark_legacy_for_test();
-        save_vault(app_handle, &store, &legacy_vault).unwrap();
+        let mut pre_release = serde_json::to_value(load_vault(&store).unwrap()).unwrap();
+        pre_release["version"] = 1.into();
+        pre_release["dids"][0]["sn_status"] = Value::Null;
+        store.set(STORE_KEY.to_string(), pre_release.clone());
+        store.save().unwrap();
 
-        let migrated = active_did(app_handle.clone()).unwrap().unwrap();
-        assert_eq!(
-            migrated.sn_status.as_ref().unwrap().username.as_deref(),
-            Some("import_user")
-        );
+        let err = active_did(app_handle.clone()).unwrap_err();
+        assert!(matches!(err, CommandErrors::VaultCorrupted(_)), "{err}");
+        assert!(err.to_string().contains("found version 1, expected 2"), "{err}");
+        assert!(err.to_string().contains("pre-release build of BuckyOS"), "{err}");
 
         store.reload().unwrap();
-        let persisted: VaultStore = serde_json::from_value(store.get(STORE_KEY).unwrap()).unwrap();
-        assert_eq!(
-            persisted.dids[0]
-                .sn_status
-                .as_ref()
-                .unwrap()
-                .username
-                .as_deref(),
-            Some("import_user")
-        );
+        assert_eq!(store.get(STORE_KEY).unwrap(), pre_release);
+        reset_vault(app_handle);
     }
 
     #[test]

@@ -80,8 +80,7 @@ const ZONE_KINDS: [&str; 3] = ["credential", "session", "identity"];
 
 /// macOS asks about each keychain item on its own whenever the app's signature changes (any
 /// unsigned build, or an update signed by someone else), so a Zone's sign-in is one item there:
-/// `zone:<account>:<zone>`, holding its credential, session and identity. The separate items of
-/// earlier versions are moved in the first time the Zone is read.
+/// `zone:<account>:<zone>`, holding its credential, session and identity.
 #[cfg(any(target_os = "macos", test))]
 struct ZoneItems {
     inner: Arc<dyn SecretBackend>,
@@ -121,27 +120,13 @@ impl ZoneItems {
     }
 
     fn read(&self, zone: &str) -> Result<BTreeMap<String, String>, String> {
-        if let Some(bytes) = self.inner.get(&Self::item_key(zone))? {
-            return Ok(serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                log::warn!("[secret] a Zone's keychain item is unreadable, signing in again: {error}");
-                BTreeMap::new()
-            }));
-        }
-        let mut item = BTreeMap::new();
-        for kind in ZONE_KINDS {
-            if let Some(value) = self.inner.get(&format!("{kind}:{zone}"))? {
-                item.insert(kind.to_string(), STANDARD.encode(value));
-            }
-        }
-        if !item.is_empty() {
-            self.write(zone, &item)?;
-            for kind in ZONE_KINDS {
-                if let Err(error) = self.inner.delete(&format!("{kind}:{zone}")) {
-                    log::warn!("[secret] removing a moved keychain item failed: {error}");
-                }
-            }
-        }
-        Ok(item)
+        let Some(bytes) = self.inner.get(&Self::item_key(zone))? else {
+            return Ok(BTreeMap::new());
+        };
+        Ok(serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            log::warn!("[secret] a Zone's keychain item is unreadable, signing in again: {error}");
+            BTreeMap::new()
+        }))
     }
 
     fn write(&self, zone: &str, item: &BTreeMap<String, String>) -> Result<(), String> {
@@ -328,15 +313,18 @@ mod tests {
     }
 
     #[test]
-    fn the_separate_items_of_earlier_versions_move_into_one() {
+    fn the_separate_items_of_pre_release_builds_are_not_read() {
+        // A sign-in kept as pre-release builds kept it on macOS: the Zone asks to sign in again.
         let keychain = Arc::new(MemoryBackend::default());
         keychain.set(CREDENTIAL, b"credential").unwrap();
         keychain.set(SESSION, b"tokens").unwrap();
         let zones = ZoneItems::new(keychain.clone());
-        assert_eq!(zones.get(IDENTITY).unwrap(), None);
-        assert_eq!(keys(&keychain), vec![ITEM]);
-        assert_eq!(zones.get(SESSION).unwrap().as_deref(), Some(b"tokens".as_slice()));
-        assert_eq!(ZoneItems::new(keychain).get(CREDENTIAL).unwrap().as_deref(), Some(b"credential".as_slice()));
+        assert_eq!(zones.get(CREDENTIAL).unwrap(), None);
+        assert_eq!(zones.get(SESSION).unwrap(), None);
+        assert_eq!(keys(&keychain), vec![CREDENTIAL, SESSION]);
+        zones.set(SESSION, b"new tokens").unwrap();
+        assert_eq!(keys(&keychain), vec![CREDENTIAL, SESSION, ITEM]);
+        assert_eq!(ZoneItems::new(keychain).get(SESSION).unwrap().as_deref(), Some(b"new tokens".as_slice()));
     }
 
     /// Reading asks the user, who said no: what is there must stay.
