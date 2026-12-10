@@ -92,6 +92,19 @@ def section_crash():
     c.wait(lambda: c.views()[view]["status"] == "ready")
 
 
+def section_local_crash():
+    """iOS ends the local pages' process in the background when memory runs short; Android ends the whole client with it."""
+    if not IOS: return
+    before = set(c.views())
+    hang = "(setTimeout(() => { const t = Date.now(); while (Date.now() - t < 15000) {} }, 100), true)"
+    c.main(hang); time.sleep(1.5)
+    c.kill_busiest_page()
+    c.inspector = None
+    c.wait(lambda: c.main("document.readyState") == "complete" and c.main("typeof window.__TAURI_INTERNALS__") == "object", 20, "the local pages again")
+    check("the local pages load again by themselves", True)
+    check("the views stay", set(c.views()) == before, f"{before} → {set(c.views())}")
+
+
 def section_windows():
     files()
     c.js(FILES, f"(() => {{ const a = document.createElement('a'); a.href = 'https://{EDITOR}/?via=blank'; a.target = '_blank'; document.body.append(a); a.click(); a.remove(); return true }})()", gesture=True)

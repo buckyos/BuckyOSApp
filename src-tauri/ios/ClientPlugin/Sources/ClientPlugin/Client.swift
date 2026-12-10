@@ -23,6 +23,9 @@ final class Client: NSObject {
   private let playing = Playback()
   private let recorder = Recorder()
   let downloads = Downloads()
+  private var mainNavigation: MainNavigation?
+  /// The local pages' process ended while the app was in the background: they load again when it comes back.
+  private var reloadOnWake = false
 
   // ---- the window ----
 
@@ -49,6 +52,10 @@ final class Client: NSObject {
     web.scrollView.pinchGestureRecognizer?.isEnabled = false
     web.scrollView.delegate = still
     web.configuration.userContentController.add(themes, name: "buckyTheme")
+    // Wry keeps its navigation delegate; this one only adds what it does not do.
+    let navigation = MainNavigation(around: web.navigationDelegate) { [weak self] in self?.mainPagesGone() }
+    web.navigationDelegate = navigation
+    mainNavigation = navigation
     Keyboard.leave(web)
     self.container = container
     apply(UserDefaults.standard.string(forKey: Self.themeKey))
@@ -108,6 +115,7 @@ final class Client: NSObject {
 
   /// The pages go on before the app is active.
   @objc private func waking() {
+    if reloadOnWake { reloadMainPages() }
     Native.event("waking")
   }
 
@@ -116,7 +124,28 @@ final class Client: NSObject {
   }
 
   @objc private func activated() {
+    if reloadOnWake { reloadMainPages() }
     Native.event("resumed")
+  }
+
+  /// The local pages' process ended (iOS ends it in the background when memory runs short) and Tauri does
+  /// not load them again: the content view and the glass of their rows would stay on the screen with
+  /// nothing over them. Those go until the pages, loaded again, lay the views out once more; the views
+  /// themselves stay, for the pages find them again (`content_list`).
+  private func mainPagesGone() {
+    warn("the local pages' process ended")
+    conceal()
+    // Loaded now, a page in the background could be ended again before anyone sees it.
+    if UIApplication.shared.applicationState == .background {
+      reloadOnWake = true
+    } else {
+      reloadMainPages()
+    }
+  }
+
+  private func reloadMainPages() {
+    reloadOnWake = false
+    container?.mainHost.web.reload()
   }
 
   private func networkChanged(_ path: NWPath) {
@@ -469,6 +498,32 @@ final class Client: NSObject {
         if case .success(let status) = result { invoke.resolve(["state": status.state, "elapsedMs": status.elapsedMs]) }
       }
     }
+  }
+}
+
+/// The navigation delegate of the local pages: wry's, which gets every call it answers, and what wry
+/// leaves undone when their process ends (it would call a handler Tauri never sets).
+private final class MainNavigation: NSObject, WKNavigationDelegate {
+  /// Wry holds it too; the WebView only weakly.
+  private let inner: WKNavigationDelegate?
+  private let gone: () -> Void
+
+  init(around inner: WKNavigationDelegate?, gone: @escaping () -> Void) {
+    self.inner = inner
+    self.gone = gone
+  }
+
+  override func responds(to selector: Selector!) -> Bool {
+    super.responds(to: selector) || inner?.responds(to: selector) == true
+  }
+
+  override func forwardingTarget(for selector: Selector!) -> Any? {
+    inner?.responds(to: selector) == true ? inner : super.forwardingTarget(for: selector)
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    inner?.webViewWebContentProcessDidTerminate?(webView)
+    gone()
   }
 }
 
