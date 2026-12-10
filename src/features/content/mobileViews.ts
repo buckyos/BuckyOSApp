@@ -60,6 +60,9 @@ export interface NativeLabels {
     signIdentity: string;
     signPassword: string;
     signWrong: string;
+    signForgot: string;
+    /** What to do about a forgotten wallet password, and where the import is. */
+    signForgotHelp: string;
     confirm: string;
     cancel: string;
     allow: string;

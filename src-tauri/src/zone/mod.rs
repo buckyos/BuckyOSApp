@@ -545,13 +545,106 @@ pub async fn zone_login(app: AppHandle, manager: State<'_, ZoneManager>, zone: S
         .login(&handle.key, handle.host(), credential)
         .await
         .map_err(login_error)?;
-    manager.change(&app, &handle.key.account, |zones| {
+    signed_in(&app, &manager, &handle, before, &user).await;
+    zone_view(&app, &manager, &zone)
+}
+
+/// What follows a sign-in the user asked for.
+async fn signed_in(app: &AppHandle, manager: &ZoneManager, handle: &ZoneHandle, before: Option<String>, user: &str) {
+    manager.change(app, &handle.key.account, |zones| {
         if let Some(zone) = zones.get_mut(&handle.record.did) {
             zone.signed_out = false;
         }
     });
-    user_changed(&app, &handle.key, handle.host(), before, &user).await;
-    crate::content::session_restored(&app, &handle);
+    user_changed(app, &handle.key, handle.host(), before, user).await;
+    crate::content::session_restored(app, handle);
+}
+
+const OWNER_SUDO_TTL_SECS: u64 = 300;
+
+/// The statement verify-hub `sudo_by_jwt` takes (TODO §5.2): the Zone's owner, in this Zone only,
+/// for five minutes, once.
+fn owner_sudo_claims(owner: &str, zone: &str, now_secs: u64) -> Value {
+    json!({
+        "iss": "root",
+        "sub": owner,
+        "appid": "control-panel",
+        "purpose": "sudo",
+        "zone": zone,
+        "iat": now_secs,
+        "exp": now_secs + OWNER_SUDO_TTL_SECS,
+        "jti": hex::encode(rand::random::<[u8; 16]>()),
+    })
+}
+
+/// Says why the Zone did not take the owner's statement, as the page explains it.
+fn owner_reset_error(error: ZoneError) -> CommandErrors {
+    if error.is_unknown_method() {
+        return CommandErrors::ZoneRequestFailed("zone_reset_unsupported".into());
+    }
+    let detail = match &error {
+        ZoneError::Rpc { data, .. } => data.as_ref().and_then(|data| data.get("detail")).and_then(Value::as_str),
+        _ => None,
+    };
+    match detail {
+        Some("owner_sudo_not_owner" | "owner_sudo_other_zone" | "owner_sudo_signature_invalid") => {
+            CommandErrors::ZoneRequestFailed("zone_reset_not_owner".into())
+        }
+        Some("owner_sudo_expired") => CommandErrors::ZoneRequestFailed("zone_reset_clock".into()),
+        _ => login_error(error),
+    }
+}
+
+/// Sets the owner's password in one of the account's own Zones to the wallet password: the owner
+/// key proves who asks, so the old password is not needed (TODO W3).
+#[tauri::command]
+pub async fn zone_reset_owner_password(app: AppHandle, manager: State<'_, ZoneManager>, zone: String, password: String) -> CommandResult<ZoneView> {
+    let handle = manager.handle(&app, &zone)?;
+    // Only a Zone of the owner document: the statement goes to the host bound to that DID.
+    if handle.record.source != ZoneSource::Owner {
+        return Err(CommandErrors::ZoneRequestFailed("zone_reset_not_owner".into()));
+    }
+    let did = crate::did::active_did(app.clone())?.ok_or_else(|| CommandErrors::not_found("wallet_not_found"))?;
+    let username = did
+        .sn_status
+        .as_ref()
+        .and_then(|status| status.username.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| CommandErrors::not_found("sn_username_missing"))?;
+    let key_id = did
+        .owner_document
+        .as_ref()
+        .and_then(|document| document.get("authentication"))
+        .and_then(Value::as_array)
+        .and_then(|keys| keys.iter().filter_map(Value::as_str).map(str::trim).find(|key| !key.is_empty()))
+        .map(str::to_string);
+    let claims = owner_sudo_claims(&username, &handle.record.did, api::now_ms() / 1000);
+    let (sign_app, account, sign_password) = (app.clone(), handle.key.account.clone(), password.clone());
+    let signed = tauri::async_runtime::spawn_blocking(move || {
+        if active_account(&sign_app).as_deref() != Some(account.as_str()) {
+            return Err(CommandErrors::Canceled);
+        }
+        crate::did::sign_json_with_active_did(sign_app, sign_password, vec![claims], key_id)
+    })
+    .await
+    .map_err(|error| CommandErrors::internal(error.to_string()))??;
+    let statement = signed
+        .into_iter()
+        .next()
+        .flatten()
+        .ok_or_else(|| CommandErrors::jwt_failed("owner_statement_not_signed"))?;
+
+    let credential = Credential { digest: password_digest(&username, &password), username };
+    let before = manager.sessions.credential(&handle.key).map(|known| known.username);
+    let user = credential.username.clone();
+    manager
+        .sessions
+        .reset_owner_password(&handle.key, handle.host(), &statement, credential)
+        .await
+        .map_err(owner_reset_error)?;
+    signed_in(&app, &manager, &handle, before, &user).await;
     zone_view(&app, &manager, &zone)
 }
 
@@ -742,6 +835,36 @@ mod tests {
         let patch: ZonePatch = serde_json::from_value(json!({ "notify": false })).unwrap();
         assert_eq!(patch.accent, None);
         assert_eq!(patch.notify, Some(false));
+    }
+
+    #[test]
+    fn the_owner_statement_is_for_one_zone_and_five_minutes() {
+        let claims = owner_sudo_claims("alice", "did:web:alice.example", 1_000);
+        assert_eq!(claims["iss"], "root");
+        assert_eq!(claims["sub"], "alice");
+        assert_eq!(claims["appid"], "control-panel");
+        assert_eq!(claims["purpose"], "sudo");
+        assert_eq!(claims["zone"], "did:web:alice.example");
+        assert_eq!(claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap(), 300);
+        assert_eq!(claims["jti"].as_str().unwrap().len(), 32);
+        assert_ne!(claims["jti"], owner_sudo_claims("alice", "did:web:alice.example", 1_000)["jti"]);
+    }
+
+    #[test]
+    fn a_refused_reset_says_why() {
+        let denied = |detail: &str| ZoneError::Rpc {
+            code: Some("access_denied".into()),
+            message: "access denied: credential_state".into(),
+            data: Some(json!({ "reason": "credential_state", "detail": detail })),
+        };
+        let message = |error: ZoneError| owner_reset_error(error).message();
+        assert_eq!(message(denied("owner_sudo_not_owner")), "zone_reset_not_owner");
+        assert_eq!(message(denied("owner_sudo_other_zone")), "zone_reset_not_owner");
+        assert_eq!(message(denied("owner_sudo_signature_invalid")), "zone_reset_not_owner");
+        assert_eq!(message(denied("owner_sudo_expired")), "zone_reset_clock");
+        let old_zone = ZoneError::Rpc { code: None, message: "Unknown method: sudo_by_jwt".into(), data: None };
+        assert_eq!(message(old_zone), "zone_reset_unsupported");
+        assert!(matches!(owner_reset_error(ZoneError::Network("down".into())), CommandErrors::ZoneUnreachable(_)));
     }
 
     #[test]

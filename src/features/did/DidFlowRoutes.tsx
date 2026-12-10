@@ -40,6 +40,7 @@ const DidFlowRoutes: React.FC = () => {
         registrationPhase,
         region,
         importCandidates,
+        importOverwrite,
         error,
         loading,
         goToCreateDid,
@@ -50,6 +51,8 @@ const DidFlowRoutes: React.FC = () => {
         handleBindSnAndCreateDid,
         handleImportDid,
         handleSelectImportCandidate,
+        handleConfirmImportOverwrite,
+        cancelImportOverwrite,
         goToWelcome,
         goToDidInfo,
         goToSnInfo,
@@ -80,8 +83,11 @@ const DidFlowRoutes: React.FC = () => {
                             loading={loading}
                             error={error}
                             candidates={importCandidates}
+                            overwrite={importOverwrite}
                             onImport={handleImportDid}
                             onSelectCandidate={handleSelectImportCandidate}
+                            onConfirmOverwrite={() => void handleConfirmImportOverwrite()}
+                            onCancelOverwrite={cancelImportOverwrite}
                             onBack={goToWelcome}
                         />
                     }

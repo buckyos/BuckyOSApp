@@ -30,6 +30,8 @@ export function nativeLabels(t: Translate): NativeLabels {
         signIdentity: t("native.sign_identity", names),
         signPassword: t("sign.password"),
         signWrong: t("sign.wrong_password"),
+        signForgot: t("wallet_forgot.link"),
+        signForgotHelp: `${t("wallet_forgot.help")}\n\n${t("wallet_forgot.where")}`,
         confirm: t("native.confirm"),
         cancel: t("common.actions.cancel"),
         allow: t("native.allow"),

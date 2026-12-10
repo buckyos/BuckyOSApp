@@ -18,6 +18,9 @@ export const addZone = (address: string, username: string, password: string) =>
     invoke<ZoneView>("zone_add", { address, username, password });
 export const loginZone = (zone: string, username: string, password: string) =>
     invoke<ZoneView>("zone_login", { zone, username, password });
+/** The owner's own Zone takes the wallet password, proven by the owner key instead of the old one. */
+export const resetOwnerPassword = (zone: string, password: string) =>
+    invoke<ZoneView>("zone_reset_owner_password", { zone, password });
 export const reconnectZone = (zone: string) => invoke<ZoneView>("zone_reconnect", { zone });
 export const logoutZone = (zone: string) => invoke<void>("zone_logout", { zone });
 export const removeZone = (zone: string) => invoke<ZoneList>("zone_remove", { zone });

@@ -7,6 +7,7 @@ import { useDidContext } from "../did/DidContext";
 import { getIdentityBnsName } from "../did/identityView";
 import { listZones, loginZone } from "./api";
 import { failureOfReason, zoneFailureOf, type ZoneFailure } from "./errors";
+import { ResetOwnerPasswordDialog } from "./ResetOwnerPasswordDialog";
 import { signInName } from "./sessionView";
 import { zoneTitle, type ZoneView } from "./types";
 import { ZoneMark } from "./ZoneMark";
@@ -19,6 +20,10 @@ export const SignInDialog: React.FC<{ zone: ZoneView; onClose: () => void; onSig
     const [password, setPassword] = React.useState("");
     const [busy, setBusy] = React.useState(false);
     const [failure, setFailure] = React.useState<ZoneFailure | null>(null);
+    const [resetting, setResetting] = React.useState(false);
+    // The owner's own Zone refused the password (this one, or the wallet's own before): the wallet
+    // can set it without the old one.
+    const canReset = zone.source === "owner" && (failure ?? failureOfReason(zone.session.reason)) === "password";
 
     const submit = async () => {
         if (!username.trim() || !password) return;
@@ -38,6 +43,10 @@ export const SignInDialog: React.FC<{ zone: ZoneView; onClose: () => void; onSig
             setBusy(false);
         }
     };
+
+    if (resetting) {
+        return <ResetOwnerPasswordDialog zone={zone} onClose={onClose} onDone={onSignedIn} />;
+    }
 
     return (
         <Dialog
@@ -92,6 +101,11 @@ export const SignInDialog: React.FC<{ zone: ZoneView; onClose: () => void; onSig
                     data-autofocus={username ? true : undefined}
                 />
             </Field>
+            {canReset ? (
+                <button type="button" className="ui-link" style={{ alignSelf: "flex-start" }} onClick={() => setResetting(true)} disabled={busy} data-testid="sign-in-reset">
+                    {t("zones.reset.sign_in_forgot")}
+                </button>
+            ) : null}
         </Dialog>
     );
 };

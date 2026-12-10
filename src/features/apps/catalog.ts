@@ -89,8 +89,8 @@ function systemEntry(app: SystemAppEntry, zoneHost: string): AppEntry | null {
 
 function installedEntry(app: AppSummary, zoneHost: string): AppEntry | null {
     const label = app.web_hosts?.[0]?.trim().toLowerCase();
-    // Without a web page there is nothing a window could show; an Agent opens from its own entries.
-    if (!label || app.runtime_type === "agent" || app.enable === false) return null;
+    // Without a web page there is nothing a window could show.
+    if (!label || app.enable === false) return null;
     const host = `${label}.${zoneHost}`;
     const names: Record<string, string> = {};
     const title = app.presentation?.title;
@@ -106,7 +106,8 @@ function installedEntry(app: AppSummary, zoneHost: string): AppEntry | null {
         host,
         kind: "app",
         window: readAppWindowDeclaration(app.window),
-        launcher: true,
+        // An Agent's App is its home page: the Agent's own entries open it, the launcher does not show it.
+        launcher: app.runtime_type !== "agent",
     };
 }
 

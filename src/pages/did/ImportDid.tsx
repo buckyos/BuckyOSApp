@@ -2,6 +2,7 @@ import React from "react";
 import { invoke } from "@tauri-apps/api/core";
 import MobileHeader from "../../components/ui/MobileHeader";
 import GradientButton from "../../components/ui/GradientButton";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { useI18n } from "../../i18n";
 import type { BnsIdentityCandidate } from "../../features/did/types";
 import { avatarDisplayUrl } from "../../features/did/ownerDocument";
@@ -10,8 +11,12 @@ interface ImportDidProps {
     loading: boolean;
     error: string;
     candidates: BnsIdentityCandidate[];
+    /** The identity found is already on this device: importing replaces only its password. */
+    overwrite: BnsIdentityCandidate | null;
     onImport: (payload: { password: string; mnemonicWords: string[] }) => void;
     onSelectCandidate: (candidate: BnsIdentityCandidate) => void;
+    onConfirmOverwrite: () => void;
+    onCancelOverwrite: () => void;
     onBack: () => void;
 }
 
@@ -19,8 +24,11 @@ const ImportDid: React.FC<ImportDidProps> = ({
     loading,
     error,
     candidates,
+    overwrite,
     onImport,
     onSelectCandidate,
+    onConfirmOverwrite,
+    onCancelOverwrite,
     onBack,
 }) => {
     const { t } = useI18n();
@@ -206,6 +214,15 @@ const ImportDid: React.FC<ImportDidProps> = ({
                     {t("import.submit")}
                 </GradientButton>
             </div>
+            <ConfirmDialog
+                open={overwrite !== null && !loading}
+                title={t("import.overwrite_title")}
+                message={t("import.overwrite_message", { name: overwrite?.ownerDocument.display_name || overwrite?.name || "" })}
+                confirmText={t("import.overwrite_confirm")}
+                cancelText={t("common.actions.cancel")}
+                onConfirm={onConfirmOverwrite}
+                onCancel={onCancelOverwrite}
+            />
         </div>
     );
 };

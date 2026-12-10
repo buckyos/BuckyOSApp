@@ -35,6 +35,8 @@ class Labels private constructor(private val values: JSONObject) {
   val signIdentity get() = text("signIdentity", "Identity: {app}")
   val signPassword get() = text("signPassword", "Wallet password")
   val signWrong get() = text("signWrong", "Wrong password")
+  val signForgot get() = text("signForgot", "Forgot password?")
+  val signForgotHelp get() = text("signForgotHelp", "The wallet password is kept only on this device, and nobody can recover it for you. Import this identity again with its mnemonic phrase to set a new password: no need to delete it or reinstall the App. Without the mnemonic phrase it cannot be recovered. Import is in Settings → Switch Identity → Add Identity → Import Account.")
   val confirm get() = text("confirm", "Confirm")
   val cancel get() = text("cancel", "Cancel")
   val allow get() = text("allow", "Allow")

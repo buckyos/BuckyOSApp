@@ -420,6 +420,34 @@ impl Sessions {
         }
     }
 
+    /// The owner sets the password of the Zone with a statement of the owner key (verify-hub
+    /// `sudo_by_jwt`) instead of the old password, and signs in with the new one.
+    pub async fn reset_owner_password(&self, key: &ZoneKey, host: &str, statement: &str, credential: Credential) -> Result<SessionStatus, ZoneError> {
+        let sudo = krpc(
+            self.transport(),
+            host,
+            VERIFY_HUB,
+            "sudo_by_jwt",
+            json!({ "jwt": statement, "target": { "kind": "system", "service_id": CONTROL_PANEL } }),
+            None,
+        )
+        .await?;
+        let token = sudo
+            .get("session_token")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ZoneError::Protocol("sudo_by_jwt answered without a session token".into()))?;
+        krpc(
+            self.transport(),
+            host,
+            CONTROL_PANEL,
+            "user.change_password",
+            json!({ "new_password_hash": credential.digest }),
+            Some(token),
+        )
+        .await?;
+        self.login(key, host, credential).await
+    }
+
     /// A usable session token: the one at hand, a refreshed one, or a new sign-in with the saved
     /// credential. `NeedPassword` when only the user can help.
     pub async fn token(&self, key: &ZoneKey, host: &str) -> Result<String, ZoneError> {
@@ -856,6 +884,51 @@ pub(crate) mod tests {
         // the password itself is stored nowhere
         assert!(secrets.get("credential:did:bns:alice:did:bns:bob").is_some());
         assert!(!String::from_utf8(secrets.get("credential:did:bns:alice:did:bns:bob").unwrap()).unwrap().contains("secret\""));
+    }
+
+    #[tokio::test]
+    async fn the_owner_statement_sets_the_password_and_the_new_one_signs_in() {
+        let (script, sessions, key, _) = fixture();
+        script.answer("login_by_password", Err(rpc_error("Invalid password")));
+        assert!(sessions.login_unasked(&key, "bob.example", credential()).await.is_err());
+        assert_eq!(sessions.status(&key).state, SessionState::NeedPassword);
+
+        script.answer("sudo_by_jwt", Ok(json!({ "session_token": "sudo-token" })));
+        script.answer("user.change_password", Ok(json!({ "success": true })));
+        script.answer("login_by_password", Ok(pair(900, "a")));
+        script.answer("auth.current_identity", Ok(identity()));
+        let status = sessions.reset_owner_password(&key, "bob.example", "statement", credential()).await.unwrap();
+        assert_eq!(status.state, SessionState::SignedIn);
+
+        let sudo = &script.asked("sudo_by_jwt")[0];
+        assert_eq!(sudo["params"], json!({ "jwt": "statement", "target": { "kind": "system", "service_id": "control-panel" } }));
+        assert_eq!(sudo["sys"].as_array().unwrap().len(), 1);
+        let change = &script.asked("user.change_password")[0];
+        assert_eq!(change["params"], json!({ "new_password_hash": credential().digest }));
+        assert_eq!(change["sys"][1], json!("sudo-token"));
+        // The digest refused before is the one that works now.
+        assert_eq!(script.asked("login_by_password").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_refused_owner_statement_changes_nothing() {
+        let (script, sessions, key, secrets) = fixture();
+        script.answer(
+            "sudo_by_jwt",
+            Err(ZoneError::Rpc {
+                code: Some("access_denied".into()),
+                message: "access denied: credential_state".into(),
+                data: Some(json!({ "reason": "credential_state", "detail": "owner_sudo_not_owner" })),
+            }),
+        );
+        assert!(sessions.reset_owner_password(&key, "bob.example", "statement", credential()).await.is_err());
+        assert!(script.asked("user.change_password").is_empty());
+        assert!(script.asked("login_by_password").is_empty());
+        assert!(secrets.get("credential:did:bns:alice:did:bns:bob").is_none());
+
+        // A Zone from before `sudo_by_jwt`.
+        let error = sessions.reset_owner_password(&key, "bob.example", "statement", credential()).await.unwrap_err();
+        assert!(error.is_unknown_method(), "{error}");
     }
 
     #[tokio::test]

@@ -34,7 +34,7 @@ describe("the app catalog of a Zone", () => {
             summary({}),
             summary({ app_instance_id: "notes.example@alice", web_hosts: ["notes-alice"] }),
             summary({ app_id: "svc", app_instance_id: "svc@bob", web_hosts: [] }),
-            summary({ app_id: "agent", app_instance_id: "agent@bob", runtime_type: "agent" }),
+            summary({ app_id: "jarvis", app_instance_id: "jarvis@bob", runtime_type: "agent", web_hosts: ["jarvis-bob"] }),
         ],
         system,
         viewer
@@ -47,12 +47,21 @@ describe("the app catalog of a Zone", () => {
             "wide",
             "notes.example@bob",
             "notes.example@alice",
+            "jarvis@bob",
         ]);
         expect(buildCatalog(zone, [], system, { formFactor: "mobile", isAdmin: true }).entries.map((entry) => entry.id)).toEqual([
             "messagehub",
             "files",
             "users-agents",
         ]);
+    });
+
+    it("opens an Agent's home page but does not launch it", () => {
+        // The desktop's My Agent entry asks for it by its AppId (`app.open`).
+        const jarvis = findApp(catalog, "jarvis", "bob");
+        expect(jarvis).toMatchObject({ instance: "jarvis@bob", kind: "app", launcher: false });
+        expect(pageUrl(jarvis!)).toBe("https://jarvis-bob.bob.example/");
+        expect(findApp(catalog, "notes.example")?.launcher).toBe(true);
     });
 
     it("still offers the pages an older Zone has", () => {

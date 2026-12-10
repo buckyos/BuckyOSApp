@@ -86,6 +86,26 @@ object Dialogs {
       error.setTextColor(activity.getColor(R.color.danger))
       error.visibility = View.GONE
       body.addView(error)
+      // A forgotten wallet password: what to do about it, on request.
+      val forgotHelp = TextView(activity).apply {
+        setText(labels.signForgotHelp)
+        textSize = 12f
+        visibility = View.GONE
+      }
+      val forgot = TextView(activity).apply {
+        setText(labels.signForgot)
+        textSize = 13f
+        setTextColor(activity.getColor(R.color.accent))
+        minHeight = (48 * density).toInt()
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+          forgotHelp.visibility = if (forgotHelp.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+      }
+      body.addView(forgot)
+      body.addView(forgotHelp)
       dialog = MaterialAlertDialogBuilder(activity)
         .setTitle(labels.signTitle)
         .setMessage(message)

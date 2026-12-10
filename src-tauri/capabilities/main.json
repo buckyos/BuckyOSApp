@@ -60,6 +60,7 @@
     "allow-zone-sync-owner",
     "allow-zone-add",
     "allow-zone-login",
+    "allow-zone-reset-owner-password",
     "allow-zone-reconnect",
     "allow-zone-logout",
     "allow-zone-remove",

@@ -10,6 +10,7 @@ import GradientButton from "../../components/ui/GradientButton";
 import { useI18n } from "../../i18n";
 import { clientRuntime } from "../../features/content/clientRuntime";
 import { useDidContext } from "../../features/did/DidContext";
+import { ForgotWalletPassword } from "../../features/did/ForgotWalletPassword";
 import { revealMnemonic } from "../../features/did/api";
 import { parseCommandError } from "../../utils/commandError";
 import { CommandErrorCodes } from "../../constants/commandErrorCodes";
@@ -127,7 +128,14 @@ const IdentityList: React.FC = () => {
                 onCancel={closePasswordDialog}
                 loading={loading}
                 error={error}
-            />
+            >
+                <ForgotWalletPassword
+                    onImport={() => {
+                        closePasswordDialog();
+                        navigate("/import");
+                    }}
+                />
+            </InputDialog>
 
             <BottomSheetActions
                 open={addOpen}

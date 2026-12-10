@@ -3,7 +3,6 @@ export enum CommandErrorCodes {
     InvalidPassword = 1002,
     NicknameExists = 1010,
     MnemonicRequired = 1011,
-    IdentityExists = 1012,
     CountMustBePositive = 1013,
     SignMessageRequired = 1014,
     InvalidMnemonic = 1015,

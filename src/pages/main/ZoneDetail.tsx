@@ -1,17 +1,18 @@
 import React from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Copy, KeyRound, LogOut, RefreshCw, Trash2, Unlink } from "lucide-react";
+import { Copy, KeyRound, LogOut, RefreshCw, RotateCcwKey, Trash2, Unlink } from "lucide-react";
 import { PageHeader } from "../../app/PageHeader";
 import { Button, IconButton } from "../../components/ui/Button";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { Switch } from "../../components/ui/Field";
 import { Card, Row, Section } from "../../components/ui/Rows";
-import { StateText } from "../../components/ui/States";
+import { Notice, StateText } from "../../components/ui/States";
 import { clientRuntime } from "../../features/content/clientRuntime";
 import { AccentPicker } from "../../features/zone/AccentPicker";
 import { updateZone } from "../../features/zone/api";
 import { LineNotice } from "../../features/zone/LineNotice";
 import { LineSection } from "../../features/zone/LineSection";
+import { ResetOwnerPasswordDialog } from "../../features/zone/ResetOwnerPasswordDialog";
 import { SessionNotice } from "../../features/zone/SessionNotice";
 import { sessionLabelKey, sessionTone } from "../../features/zone/sessionView";
 import { UnbindZoneDialog } from "../../features/zone/UnbindZoneDialog";
@@ -49,6 +50,7 @@ const ZoneSettings: React.FC<{ zone: ZoneView }> = ({ zone }) => {
     const { busy, switchTo, signIn, reconnect, signOut, remove } = useZoneActions();
     const [confirm, setConfirm] = React.useState<"sign_out" | "remove" | null>(null);
     const [unbinding, setUnbinding] = React.useState(false);
+    const [resetting, setResetting] = React.useState(false);
     const [copied, setCopied] = React.useState(false);
     const signedIn = zone.session.state === "signed_in";
     const working = busy === zone.did;
@@ -79,6 +81,19 @@ const ZoneSettings: React.FC<{ zone: ZoneView }> = ({ zone }) => {
                 )}
             </div>
             <SessionNotice zone={zone} />
+            {zone.source === "owner" && zone.session.state === "need_password" ? (
+                <Notice
+                    tone="warn"
+                    testId="zone-reset-notice"
+                    action={
+                        <Button size="sm" variant="primary" onClick={() => setResetting(true)} disabled={working}>
+                            {t("zones.reset.row")}
+                        </Button>
+                    }
+                >
+                    {t("zones.reset.prompt")}
+                </Notice>
+            ) : null}
             <LineNotice zone={zone} />
             <Section>
                 <Card>
@@ -161,6 +176,17 @@ const ZoneSettings: React.FC<{ zone: ZoneView }> = ({ zone }) => {
                     />
                     {zone.source === "owner" ? (
                         <Row
+                            icon={<RotateCcwKey size={17} strokeWidth={1.8} />}
+                            title={t("zones.reset.row")}
+                            sub={t("zones.reset.row_sub")}
+                            onClick={() => setResetting(true)}
+                            chevron={false}
+                            disabled={working}
+                            testId="zone-reset-password"
+                        />
+                    ) : null}
+                    {zone.source === "owner" ? (
+                        <Row
                             icon={<Unlink size={17} strokeWidth={1.8} />}
                             title={t("zones.unbind")}
                             tone="danger"
@@ -191,6 +217,7 @@ const ZoneSettings: React.FC<{ zone: ZoneView }> = ({ zone }) => {
                 onCancel={() => setConfirm(null)}
             />
             {unbinding ? <UnbindZoneDialog zone={zone} onClose={() => setUnbinding(false)} /> : null}
+            {resetting ? <ResetOwnerPasswordDialog zone={zone} onClose={() => setResetting(false)} /> : null}
         </div>
     );
 };

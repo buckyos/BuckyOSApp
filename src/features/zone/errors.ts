@@ -47,3 +47,22 @@ export function zoneFailureOf(error: unknown): ZoneFailure {
             return /invalid_did|did_not_found|not_found|unsupported_did/i.test(message) ? "address" : "failed";
     }
 }
+
+/** Why the owner's Zone did not take the wallet password (`zone_reset_owner_password`). */
+export type ResetFailure = "wrong_password" | "unsupported" | "not_owner" | "clock" | "unreachable" | "failed";
+
+export function resetFailureOf(error: unknown): ResetFailure {
+    const { code, message } = parseCommandError(error);
+    if (code === CommandErrorCodes.InvalidPassword) return "wrong_password";
+    if (code === CommandErrorCodes.ZoneUnreachable) return "unreachable";
+    switch (message) {
+        case "zone_reset_unsupported":
+            return "unsupported";
+        case "zone_reset_not_owner":
+            return "not_owner";
+        case "zone_reset_clock":
+            return "clock";
+        default:
+            return "failed";
+    }
+}

@@ -9,7 +9,6 @@ pub enum CommandErrorCode {
     InvalidPassword = 1002,
     NicknameExists = 1010,
     MnemonicRequired = 1011,
-    IdentityExists = 1012,
     CountMustBePositive = 1013,
     SignMessageRequired = 1014,
     InvalidMnemonic = 1015,
@@ -38,8 +37,6 @@ pub enum CommandErrors {
     NicknameExists,
     #[error("Mnemonic required")]
     MnemonicRequired,
-    #[error("Identity already exists")]
-    IdentityExists,
     #[error("Count must be positive")]
     CountMustBePositive,
     #[error("Sign message required")]
@@ -124,7 +121,6 @@ impl CommandErrors {
             CommandErrors::InvalidPassword => CommandErrorCode::InvalidPassword,
             CommandErrors::NicknameExists => CommandErrorCode::NicknameExists,
             CommandErrors::MnemonicRequired => CommandErrorCode::MnemonicRequired,
-            CommandErrors::IdentityExists => CommandErrorCode::IdentityExists,
             CommandErrors::CountMustBePositive => CommandErrorCode::CountMustBePositive,
             CommandErrors::SignMessageRequired => CommandErrorCode::SignMessageRequired,
             CommandErrors::InvalidMnemonic(_) => CommandErrorCode::InvalidMnemonic,
@@ -163,7 +159,6 @@ impl CommandErrors {
             CommandErrors::InvalidPassword => "invalid_password".to_string(),
             CommandErrors::NicknameExists => "nickname_already_exists".to_string(),
             CommandErrors::MnemonicRequired => "mnemonic_required".to_string(),
-            CommandErrors::IdentityExists => "identity_already_exists".to_string(),
             CommandErrors::CountMustBePositive => "count_must_be_positive".to_string(),
             CommandErrors::SignMessageRequired => "sign_message_required".to_string(),
             CommandErrors::InvalidMnemonic(_) => "invalid_mnemonic".to_string(),

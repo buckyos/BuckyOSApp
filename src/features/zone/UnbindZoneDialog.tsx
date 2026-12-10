@@ -4,7 +4,9 @@ import InputDialog from "../../components/ui/InputDialog";
 import { CommandErrorCodes } from "../../constants/commandErrorCodes";
 import { useI18n } from "../../i18n";
 import { parseCommandError } from "../../utils/commandError";
+import { useNavigate } from "react-router-dom";
 import { useDidContext } from "../did/DidContext";
+import { ForgotWalletPassword } from "../did/ForgotWalletPassword";
 import { unbindOwnerZone } from "../did/unbindZone";
 import { clientRuntime } from "../content/clientRuntime";
 import { zoneTitle, type ZoneView } from "./types";
@@ -15,6 +17,7 @@ type Step = { kind: "confirm" } | { kind: "password" } | { kind: "result"; ok: b
 /** Unbinds one of the owner's Zones: a warning, the wallet password, the result. */
 export const UnbindZoneDialog: React.FC<{ zone: ZoneView; onClose: (unbound: boolean) => void }> = ({ zone, onClose }) => {
     const { t } = useI18n();
+    const navigate = useNavigate();
     const { activeDid, syncOwnerDocument } = useDidContext();
     const { syncOwner } = useZones();
     const [step, setStep] = React.useState<Step>({ kind: "confirm" });
@@ -92,7 +95,14 @@ export const UnbindZoneDialog: React.FC<{ zone: ZoneView; onClose: (unbound: boo
                 onCancel={() => onClose(false)}
                 loading={busy}
                 error={error}
-            />
+            >
+                <ForgotWalletPassword
+                    onImport={() => {
+                        onClose(false);
+                        navigate("/import");
+                    }}
+                />
+            </InputDialog>
             <ConfirmDialog
                 open={step.kind === "result"}
                 title={t(step.kind === "result" && step.ok ? "ood.unbind_result_success_title" : "ood.unbind_result_failed_title")}

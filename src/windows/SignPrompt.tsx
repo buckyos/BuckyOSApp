@@ -4,6 +4,7 @@ import { Button } from "../components/ui/Button";
 import { Field, PasswordInput } from "../components/ui/Field";
 import { Dot } from "../components/ui/States";
 import { CommandErrorCodes } from "../constants/commandErrorCodes";
+import { ForgotWalletPassword } from "../features/did/ForgotWalletPassword";
 import { useI18n } from "../i18n";
 import { parseCommandError } from "../utils/commandError";
 import { payloadText } from "./payload";
@@ -118,6 +119,7 @@ const SignPrompt: React.FC = () => {
                     autoFocus
                 />
             </Field>
+            <ForgotWalletPassword />
             <div className="ui-dialog-actions">
                 <Button onClick={cancel} disabled={busy}>
                     {t("common.actions.cancel")}

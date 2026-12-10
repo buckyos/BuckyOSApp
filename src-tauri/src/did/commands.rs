@@ -362,7 +362,9 @@ pub fn import_did(
     let store = open_store(&app_handle)?;
     let mut vault = load_vault(&store)?;
 
-    if vault.dids.iter().any(|existing| {
+    // The recovery phrase proves the identity: importing one this device already holds replaces
+    // its password and keeps everything else (wallets, owner document, SN user name, Zones).
+    if let Some(existing) = vault.dids.iter_mut().find(|existing| {
         existing
             .owner_document
             .as_ref()
@@ -371,7 +373,20 @@ pub fn import_did(
             .as_deref()
             == Some(owner_document.id.as_str())
     }) {
-        return Err(CommandErrors::IdentityExists);
+        let same_keys = existing.wallets.bucky.entries.first().map(|entry| &entry.public_key)
+            == wallets.bucky.entries.first().map(|entry| &entry.public_key)
+            && existing.wallets.eth.entries.first().map(|entry| entry.address.to_ascii_lowercase())
+                == wallets.eth.entries.first().map(|entry| entry.address.to_ascii_lowercase());
+        if !same_keys {
+            return Err(CommandErrors::internal("owner_document_key_mismatch"));
+        }
+        existing.seed = encrypted_seed;
+        let record = existing.clone();
+        vault.active_did = Some(record.id.clone());
+        save_vault(&app_handle, &store, &vault)?;
+        remember_password(&app_handle, &record, &password);
+        crate::zone::account_changed(&app_handle);
+        return Ok(record.to_info());
     }
 
     if vault
@@ -1201,6 +1216,71 @@ mod tests {
         store.reload().unwrap();
         assert_eq!(store.get(STORE_KEY).unwrap(), pre_release);
         reset_vault(app_handle);
+    }
+
+    #[test]
+    fn test_importing_an_identity_again_replaces_its_password_and_keeps_the_rest() {
+        let _guard = STORE_TEST_LOCK.lock().unwrap();
+        let app = test_app();
+        let handle = app.handle();
+        reset_vault(handle);
+
+        let first = import_did(
+            handle.clone(),
+            "old-password".to_string(),
+            mnemonic_words(),
+            owner_document_json("again_user"),
+        )
+        .unwrap();
+        extend_wallets(
+            handle.clone(),
+            "old-password".to_string(),
+            first.id.clone(),
+            WalletExtensionKind::Btc {
+                address_type: DEFAULT_BTC_ADDRESS_TYPE,
+                count: 1,
+            },
+        )
+        .unwrap();
+        let before = load_vault(&open_store(handle).unwrap()).unwrap();
+
+        let mut newer: Value = serde_json::from_str(&owner_document_json("again_user")).unwrap();
+        newer["display_name"] = Value::String("Renamed elsewhere".to_string());
+        let again = import_did(
+            handle.clone(),
+            "new-password".to_string(),
+            mnemonic_words(),
+            newer.to_string(),
+        )
+        .unwrap();
+        assert_eq!(again.id, first.id);
+
+        let after = load_vault(&open_store(handle).unwrap()).unwrap();
+        assert_eq!(after.dids.len(), 1);
+        assert_eq!(after.active_did.as_deref(), Some(first.id.as_str()));
+        let (kept, old) = (&after.dids[0], &before.dids[0]);
+        assert_eq!(kept.nickname, old.nickname);
+        assert_eq!(kept.owner_document, old.owner_document);
+        assert_eq!(
+            serde_json::to_value(&kept.wallets).unwrap(),
+            serde_json::to_value(&old.wallets).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&kept.sn_status).unwrap(),
+            serde_json::to_value(&old.sn_status).unwrap()
+        );
+        assert_ne!(
+            serde_json::to_value(&kept.seed).unwrap(),
+            serde_json::to_value(&old.seed).unwrap()
+        );
+
+        let payload = vec![serde_json::json!({"probe": 1})];
+        assert!(matches!(
+            sign_json_with_active_did(handle.clone(), "old-password".to_string(), payload.clone(), None),
+            Err(CommandErrors::InvalidPassword)
+        ));
+        sign_json_with_active_did(handle.clone(), "new-password".to_string(), payload, None).unwrap();
+        reset_vault(handle);
     }
 
     #[test]

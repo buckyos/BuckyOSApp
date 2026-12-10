@@ -10,6 +10,7 @@ import { CommandErrorCodes } from "../../constants/commandErrorCodes";
 import { clientRuntime } from "../../features/content/clientRuntime";
 import { deleteDid, listDids, revealMnemonic } from "../../features/did/api";
 import { useDidContext } from "../../features/did/DidContext";
+import { ForgotWalletPassword } from "../../features/did/ForgotWalletPassword";
 import { getIdentityDisplayName } from "../../features/did/identityView";
 import { autostartEnabled, setAutostart } from "../../features/tray/autostart";
 import { isTrayCapable, useTrayEnabledPreference } from "../../features/tray/trayConfig";
@@ -259,7 +260,14 @@ const DeleteIdentity: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             onCancel={onClose}
             loading={busy}
             error={error}
-        />
+        >
+            <ForgotWalletPassword
+                onImport={() => {
+                    onClose();
+                    navigate("/import");
+                }}
+            />
+        </InputDialog>
     ) : (
         <ConfirmDialog
             open
@@ -325,7 +333,14 @@ const BackupPassword: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             onCancel={onClose}
             loading={busy}
             error={error}
-        />
+        >
+            <ForgotWalletPassword
+                onImport={() => {
+                    onClose();
+                    navigate("/import");
+                }}
+            />
+        </InputDialog>
     );
 };
 

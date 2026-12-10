@@ -71,6 +71,7 @@
     width: 100%;
     height: 100%;
     padding: 16px;
+    overflow-y: auto;
     background: var(--cp-bg);
     font-size: 14px;
     line-height: 20px;
@@ -99,7 +100,8 @@
     flex-direction: column;
     gap: 6px;
     flex: 1;
-    min-height: 0;
+    /* Its label and the smallest box: with the help for a forgotten password open, the window scrolls. */
+    min-height: 86px;
 }
 
 .sign-payload pre {
@@ -117,7 +119,8 @@
     overflow-wrap: anywhere;
 }
 
-.sign-window .ui-dialog-actions {
+.sign-window .ui-dialog-actions,
+.sign-window .forgot-password {
     flex: none;
 }
 

@@ -146,6 +146,21 @@ final class SignPrompt: UIViewController, UITextFieldDelegate {
     error.numberOfLines = 0
     error.isHidden = true
 
+    // A forgotten wallet password: what to do about it, on request.
+    let forgotHelp = UILabel()
+    forgotHelp.text = labels.signForgotHelp
+    forgotHelp.font = .preferredFont(forTextStyle: .footnote)
+    forgotHelp.textColor = .secondaryLabel
+    forgotHelp.numberOfLines = 0
+    forgotHelp.isHidden = true
+    let forgot = UIButton(type: .system)
+    forgot.setTitle(labels.signForgot, for: .normal)
+    forgot.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+    forgot.contentHorizontalAlignment = .leading
+    forgot.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+    forgot.accessibilityIdentifier = "sign-forgot"
+    forgot.addAction(UIAction { _ in forgotHelp.isHidden.toggle() }, for: .touchUpInside)
+
     let cancel = UIButton(type: .system)
     cancel.setTitle(labels.cancel, for: .normal)
     cancel.addAction(UIAction { [weak self] _ in self?.finish() }, for: .touchUpInside)
@@ -158,7 +173,7 @@ final class SignPrompt: UIViewController, UITextFieldDelegate {
     let buttons = UIStackView(arrangedSubviews: [cancel, UIView(), busy, confirm])
     buttons.spacing = 12
 
-    let stack = UIStackView(arrangedSubviews: [title, question, text, password, error, buttons])
+    let stack = UIStackView(arrangedSubviews: [title, question, text, password, error, forgot, forgotHelp, buttons])
     stack.axis = .vertical
     stack.spacing = 12
     stack.translatesAutoresizingMaskIntoConstraints = false

@@ -85,7 +85,7 @@ function registrationFingerprint(
 export function useDidFlow() {
     const navigate = useNavigate();
     const { t } = useI18n();
-    const { refresh } = useDidContext();
+    const { dids, refresh } = useDidContext();
 
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -99,6 +99,7 @@ export function useDidFlow() {
     const [registrationMaterial, setRegistrationMaterial] = useState<RegistrationMaterial | null>(null);
     const [registrationPhase, setRegistrationPhase] = useState<RegistrationPhase>("idle");
     const [importCandidates, setImportCandidates] = useState<BnsIdentityCandidate[]>([]);
+    const [importOverwrite, setImportOverwrite] = useState<BnsIdentityCandidate | null>(null);
     const [didInfo, setDidInfo] = useState<DidInfo | null>(null);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
@@ -326,8 +327,19 @@ export function useDidFlow() {
         await refresh();
         setDidInfo(importedDid);
         setImportCandidates([]);
+        setImportOverwrite(null);
         pendingImportRef.current = null;
         navigate("/main/home");
+    };
+
+    /** An identity this device has already: importing it again only replaces its password, said first. */
+    const importOrAsk = async (candidate: BnsIdentityCandidate, credentials: PendingImport): Promise<void> => {
+        if (dids.some((did) => did.owner_document?.id === candidate.ownerDocument.id)) {
+            pendingImportRef.current = credentials;
+            setImportOverwrite(candidate);
+            return;
+        }
+        await finalizeImport(candidate, credentials);
     };
 
     const handleImportDid = async ({
@@ -350,7 +362,7 @@ export function useDidFlow() {
 
             const credentials = { password: importPassword, mnemonicWords };
             if (candidates.length === 1) {
-                await finalizeImport(candidates[0], credentials);
+                await importOrAsk(candidates[0], credentials);
             } else {
                 pendingImportRef.current = credentials;
                 setImportCandidates(candidates);
@@ -362,8 +374,6 @@ export function useDidFlow() {
                 translated = t("import.error.nickname_exists");
             } else if (code === CommandErrorCodes.MnemonicRequired || message === "mnemonic_required") {
                 translated = t("import.error.mnemonic_required");
-            } else if (code === CommandErrorCodes.IdentityExists || message === "identity_already_exists") {
-                translated = t("import.error.identity_exists");
             } else if (message === "bns_identity_not_found") {
                 translated = t("import.error.bns_not_found");
             } else if (message === "owner_document_key_mismatch") {
@@ -385,13 +395,35 @@ export function useDidFlow() {
         setError("");
         setLoading(true);
         try {
-            await finalizeImport(candidate, credentials);
+            await importOrAsk(candidate, credentials);
         } catch (err) {
             const { message } = parseCommandError(err);
             setError(t("common.error.import_did_failed", { message }));
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleConfirmImportOverwrite = async () => {
+        const credentials = pendingImportRef.current;
+        if (!credentials || !importOverwrite) return;
+        setError("");
+        setLoading(true);
+        try {
+            await finalizeImport(importOverwrite, credentials);
+        } catch (err) {
+            const { message } = parseCommandError(err);
+            setImportOverwrite(null);
+            setError(t("common.error.import_did_failed", { message }));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const cancelImportOverwrite = () => {
+        setImportOverwrite(null);
+        setImportCandidates([]);
+        pendingImportRef.current = null;
     };
 
     const goToCreateDid = () => {
@@ -402,6 +434,7 @@ export function useDidFlow() {
     const goToImportDid = () => {
         setError("");
         setImportCandidates([]);
+        setImportOverwrite(null);
         navigate("/import");
     };
 
@@ -490,6 +523,7 @@ export function useDidFlow() {
         registrationPhase,
         region,
         importCandidates,
+        importOverwrite,
         didInfo,
         error,
         loading,
@@ -500,6 +534,8 @@ export function useDidFlow() {
         handleBindSnAndCreateDid,
         handleImportDid,
         handleSelectImportCandidate,
+        handleConfirmImportOverwrite,
+        cancelImportOverwrite,
         goToImportDid,
         goToDidInfo,
         goToSnInfo,

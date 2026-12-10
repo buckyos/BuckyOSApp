@@ -17,6 +17,7 @@ interface InputDialogProps {
     loading?: boolean;
     error?: string;
     children?: React.ReactNode;
+    testId?: string;
 }
 
 const InputDialog: React.FC<InputDialogProps> = ({
@@ -34,12 +35,14 @@ const InputDialog: React.FC<InputDialogProps> = ({
     loading = false,
     error,
     children,
+    testId,
 }) => (
     <Dialog
         open={open}
         title={title}
         message={message}
         locked={loading}
+        testId={testId}
         onClose={onCancel}
         onSubmit={onConfirm}
         actions={

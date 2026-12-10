@@ -25,6 +25,8 @@ struct Labels {
   var signIdentity: String { text("signIdentity", "Identity: {app}") }
   var signPassword: String { text("signPassword", "Wallet password") }
   var signWrong: String { text("signWrong", "Wrong password") }
+  var signForgot: String { text("signForgot", "Forgot password?") }
+  var signForgotHelp: String { text("signForgotHelp", "The wallet password is kept only on this device, and nobody can recover it for you. Import this identity again with its mnemonic phrase to set a new password: no need to delete it or reinstall the App. Without the mnemonic phrase it cannot be recovered. Import is in Settings → Switch Identity → Add Identity → Import Account.") }
   var confirm: String { text("confirm", "Confirm") }
   var cancel: String { text("cancel", "Cancel") }
   var allow: String { text("allow", "Allow") }

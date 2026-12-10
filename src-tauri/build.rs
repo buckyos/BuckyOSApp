@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "zone_sync_owner",
     "zone_add",
     "zone_login",
+    "zone_reset_owner_password",
     "zone_reconnect",
     "zone_logout",
     "zone_remove",
