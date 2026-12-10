@@ -7,7 +7,7 @@ import { footerInset } from "@buckyos-desktop/appframe/metrics.ts";
 import { Button } from "../../components/ui/Button";
 import { Empty, Notice, Spinner } from "../../components/ui/States";
 import { useCatalog } from "../../features/apps/useCatalog";
-import { useSystemInset } from "../../features/container/insets";
+import { useKeyboardOpen, useSystemInset } from "../../features/container/insets";
 import { useStage } from "../../features/container/stage";
 import { CLIENT_TITLE_ITEM, SystemHeader } from "../../features/container/SystemHeader";
 import { ViewCover } from "../../features/container/ViewCover";
@@ -79,6 +79,7 @@ const ZoneTab: React.FC<{
     const alive = React.useRef(true);
     const opening = React.useRef(false);
     const bottom = useSystemInset("bottom");
+    const keyboard = useKeyboardOpen();
     // Null until the row has measured itself (see AppContainer): coming back to the tab sends nothing new.
     const [rowHeight, setRowHeight] = React.useState<number | null>(null);
     // An app in front covers this page; its view has the stage.
@@ -113,15 +114,16 @@ const ZoneTab: React.FC<{
     }, [missing, failed, open]);
 
     // The tabs float over the end of the page; the room for them stays while scrolling hides them, and goes while
-    // they step aside for the page (Message Hub's conversation).
+    // they step aside for the page (Message Hub's conversation). With the keyboard up the view ends at the keyboard
+    // (or lies under it) and the tabs are hidden: nothing covers the page's end.
     const aside = navStepsAside(tab, view ? headers[view.id] : undefined);
     React.useEffect(() => {
         if (rowHeight === null) return;
         clientRuntime.frames.setInsets(id, {
             top: rowHeight,
-            bottom: aside ? bottom : footerInset(bottom),
+            bottom: keyboard ? 0 : aside ? bottom : footerInset(bottom),
         });
-    }, [id, rowHeight, bottom, aside]);
+    }, [id, rowHeight, bottom, aside, keyboard]);
     // Coming back to the tab: its bars show again.
     React.useEffect(() => clientRuntime.scrolled(id), [id]);
 

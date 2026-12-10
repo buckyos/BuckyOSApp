@@ -11,7 +11,7 @@ import { useRuntime } from "../content/useRuntime";
 import { useZones } from "../zone/ZoneContext";
 import { zoneTitle, type ZoneView } from "../zone/types";
 import { backInView } from "./back";
-import { useSystemInset } from "./insets";
+import { useKeyboardOpen, useSystemInset } from "./insets";
 import { useStage } from "./stage";
 import { SystemHeader } from "./SystemHeader";
 import { ViewCover } from "./ViewCover";
@@ -41,6 +41,8 @@ const Container: React.FC<{ view: MobileView; zone: ZoneView }> = ({ view, zone 
     const stageRef = React.useRef<HTMLDivElement | null>(null);
     useStage(stageRef, view.id);
     const bottom = useSystemInset("bottom");
+    // Typing, the view ends where the keyboard begins (or lies under it): the home indicator no longer covers it.
+    const keyboard = useKeyboardOpen();
     // Null until the row has measured itself: a 0 first would put the page under the row for a moment, or for good
     // when the two messages reach it the other way round.
     const [rowHeight, setRowHeight] = React.useState<number | null>(null);
@@ -60,8 +62,8 @@ const Container: React.FC<{ view: MobileView; zone: ZoneView }> = ({ view, zone 
 
     React.useEffect(() => {
         if (kind === "immersive" && rowHeight === null) return;
-        clientRuntime.frames.setInsets(view.id, { top: kind === "immersive" ? (rowHeight ?? 0) : 0, bottom });
-    }, [view.id, kind, rowHeight, bottom]);
+        clientRuntime.frames.setInsets(view.id, { top: kind === "immersive" ? (rowHeight ?? 0) : 0, bottom: keyboard ? 0 : bottom });
+    }, [view.id, kind, rowHeight, bottom, keyboard]);
 
     const minimize = () => {
         clientRuntime.minimize();
