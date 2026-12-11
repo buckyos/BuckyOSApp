@@ -515,6 +515,10 @@ fn build<R: Runtime>(app: &AppHandle<R>, view: &View, request: &OpenView) -> tau
     // Windows: shown once the window is the app's on the taskbar.
     .visible(!cfg!(target_os = "windows"))
     .background_throttling(BackgroundThrottlingPolicy::Disabled)
+    // The page takes its own drags and drops (Files: uploads from the computer, moves inside the Zone). Tauri's
+    // handler would take every one of them on Windows and macOS and the page would see none; a file dropped where the
+    // page takes nothing asks for a `file:` navigation, which the policy blocks.
+    .disable_drag_drop_handler()
     .initialization_script(bridge::init_script(&env))
     .on_navigation(move |url| {
         let Some(view) = views(&navigation_app).get(&navigation_id) else {

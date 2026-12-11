@@ -109,6 +109,8 @@ fn build<R: Runtime>(app: &AppHandle<R>, id: &str, url: &Url, title: &str) -> ta
         .title(if title.trim().is_empty() { "BuckyOS" } else { title })
         .inner_size(WIDTH, HEIGHT)
         .center()
+        // Drags and drops are the page's, as in a content window (`windows.rs`); a stray file is not navigated to.
+        .disable_drag_drop_handler()
         .initialization_script(bridge::init_script(&env))
         .on_navigation(move |target| {
             if windows::in_subframe() || same_origin(target, &navigation_url) || matches!(target.scheme(), "about" | "blob" | "data") {
