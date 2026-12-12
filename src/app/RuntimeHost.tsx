@@ -121,7 +121,7 @@ export const RuntimeHost: React.FC = () => {
     useBackButton();
     useMusicHost(current);
 
-    React.useEffect(() => clientRuntime.setZones(zones), [zones]);
+    React.useEffect(() => clientRuntime.setZones(zones, account), [zones, account]);
     React.useEffect(() => clientRuntime.setLocale(contentLocale), [contentLocale]);
     React.useEffect(() => subscribeTheme(() => clientRuntime.themeChanged()), []);
     React.useEffect(() => {

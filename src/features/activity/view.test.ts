@@ -46,9 +46,9 @@ describe("the Activity page", () => {
 
     it("offers what can be done with a row", () => {
         expect(rowActions(message(now))).toEqual(["read"]);
-        expect(rowActions(notify(now, "notice"))).toEqual(["read"]);
+        expect(rowActions(notify(now, "notice"))).toEqual(["read", "dismiss"]);
         expect(rowActions(notify(now, "input"))).toEqual(["dismiss"]);
-        expect(rowActions(notify(now, "notice", "read"))).toEqual([]);
+        expect(rowActions(notify(now, "notice", "read"))).toEqual(["dismiss"]);
         expect(rowActions(task(now, "running"))).toEqual([]);
         expect(rowActions(task(now, "completed"))).toEqual(["dismiss"]);
         expect(isUnread(notify(now, "input"))).toBe(true);
@@ -58,7 +58,7 @@ describe("the Activity page", () => {
     it("only offers to mark all when something would change", () => {
         expect(canMarkAll([notify(now, "input"), task(now, "running")])).toBe(false);
         expect(canMarkAll([notify(now, "input"), notify(now, "notice")])).toBe(true);
-        expect(canMarkAll([task(now, "completed")])).toBe(true);
+        expect(canMarkAll([task(now, "completed")])).toBe(false);
     });
 
     it("maps the shared labels to this client's keys", () => {

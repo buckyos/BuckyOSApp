@@ -7,7 +7,13 @@ import { OpenError, type OpenViewRequest, type ViewInfo } from "./types";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const registry = vi.hoisted(() => ({ handlers: {} as Record<string, unknown> }));
 vi.mock("../zone/channel", () => ({
-    zoneChannel: () => ({}),
+    zoneChannel: () => ({ rpc: async (_: string, method: string, params: { notify_id: string }) => {
+        if (method !== "notify.get") throw Error(method);
+        return { notify_id: params.notify_id, url: "/messagehub", status: params.notify_id === "gone" ? "dismissed" : "open",
+            to_user: "bob", kind: "notice", prompt: {}, source: params.notify_id === "nt-1"
+                ? { app_id: "system:control-panel", event_type: "task.failed", subject_task_id: "t-42", link: "/taskcenter?taskid=t-42" }
+                : {} };
+    } }),
     zoneClients: () => ({
         contentRegistry: () => ({
             registry: { schema_version: 1, handlers: registry.handlers },
@@ -54,6 +60,7 @@ function service(patch: Partial<OpenServiceOptions> = {}) {
     views = [];
     opened = [];
     options = {
+        account: () => "did:bns:me",
         zones: () => [bob, carol],
         formFactor: "desktop",
         locale: () => "en",
@@ -158,19 +165,20 @@ describe("opening", () => {
     it("takes a notification to the app's own page, else to its card", async () => {
         const open = service();
         const alert = (target: any) => ({ tag: "t", account: "did:bns:me", zone: bob.did, zoneLabel: "", title: "", body: "", level: "sound" as const, target, atMs: 0 });
+        await expect(open.openAlert(alert({ kind: "notify", notify_id: "gone" }))).rejects.toMatchObject({ reason: "not_here" });
+        await expect(open.openAlert({ ...alert({ kind: "activity" }), account: "wrong" })).rejects.toMatchObject({ reason: "not_owner" });
         await open.openAlert(alert({ kind: "notify", notify_id: "nt-1", link: "https://wiki.bob.example/page" }));
         await open.openAlert(alert({ kind: "notify", notify_id: "nt-2", link: "https://evil.example/" }));
         await open.openAlert(alert({ kind: "notify", notify_id: "nt-3", link: null }));
-        await open.openAlert(alert({ kind: "message", session_id: "dm:1", entity_id: "did:bns:x" }));
+        await open.openAlert(alert({ kind: "message", msg_id: "msg-A", session_id: "dm:1", entity_id: "did:bns:x" }));
         await open.openAlert(alert({ kind: "task", task_id: "t1" }));
         expect(await open.openAlert(alert({ kind: "activity" }))).toBeNull();
         expect(opened.map((view) => view.url)).toEqual([
-            "https://wiki.bob.example/page",
+            "https://bob.example/taskcenter?taskid=t-42",
             "https://bob.example/messagehub?notify=nt-2",
-            "https://bob.example/taskcenter?taskid=t1",
         ]);
         expect(options.focusView).toHaveBeenCalledWith(expect.any(String), "https://bob.example/messagehub?notify=nt-3");
-        expect(options.focusView).toHaveBeenCalledWith(expect.any(String), "https://bob.example/messagehub?entityId=did%3Abns%3Ax&sessionId=dm%3A1");
+        expect(options.focusView).toHaveBeenCalledWith(expect.any(String), "https://bob.example/messagehub?entityId=did%3Abns%3Ax&sessionId=dm%3A1&messageId=msg-A");
     });
 
     it("asks a phone to enter the Zone first", async () => {

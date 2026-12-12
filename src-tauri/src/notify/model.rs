@@ -22,7 +22,8 @@ pub enum AlertLevel {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MessageRef {
     pub session_id: String,
-    /// Native bookkeeping. Opening a notification only needs the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg_id: Option<String>,
     #[serde(skip)]
     pub record_id: Option<String>,
 }
@@ -87,6 +88,12 @@ pub struct Seen {
     pub primed: bool,
     #[serde(default)]
     pub notifies: VecDeque<String>,
+    #[serde(default)]
+    pub latest_notify_ms: u64,
+    #[serde(default)]
+    pub latest_notify_ids: HashSet<String>,
+    #[serde(default)]
+    pub active_notices: HashSet<String>,
     /// Session → sort key of the newest record known.
     #[serde(default)]
     pub sessions: BTreeMap<String, u64>,
@@ -113,6 +120,10 @@ fn remember_up_to(list: &mut VecDeque<String>, id: &str, most: usize) -> bool {
 /// The fields of a `NotifyView` the client uses; unknown ones are ignored.
 #[derive(Debug, Clone, Deserialize)]
 pub struct NotifyItem {
+    #[serde(default)]
+    pub delivery_mode: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
     pub notify_id: String,
     #[serde(default)]
     pub level: Option<String>,
@@ -137,6 +148,8 @@ pub struct NotifyPrompt {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct NotifySource {
     #[serde(default)]
+    pub event_type: Option<String>,
+    #[serde(default)]
     pub agent_did: Option<String>,
     #[serde(default)]
     pub link: Option<String>,
@@ -157,6 +170,9 @@ impl NotifyItem {
     }
 
     pub fn title_and_body(&self) -> (String, String) {
+        if self.source.event_type.as_deref().is_some_and(|e| e.starts_with("ai.")) {
+            return ("BuckyOS".into(), String::new());
+        }
         let text = |value: &Option<String>| value.as_deref().map(str::trim).unwrap_or_default().to_string();
         let (title, message) = (text(&self.prompt.title), text(&self.prompt.message));
         match (title.is_empty(), message.is_empty()) {
@@ -169,12 +185,20 @@ impl NotifyItem {
 
 /// Open notifications not told about yet, oldest first.
 pub fn new_notifies(seen: &mut Seen, open: &[NotifyItem]) -> Vec<NotifyItem> {
-    let mut fresh: Vec<NotifyItem> = open
-        .iter()
-        .filter(|item| remember(&mut seen.notifies, &item.notify_id))
-        .cloned()
-        .collect();
-    if !seen.primed {
+    let watermark = seen.latest_notify_ms;
+    let upgrading = watermark == 0 && seen.latest_notify_ids.is_empty() && !seen.notifies.is_empty();
+    let mut fresh = Vec::new();
+    let previous = std::mem::take(&mut seen.latest_notify_ids);
+    seen.latest_notify_ms = open.iter().map(|n| n.created_at_ms).max().unwrap_or(0).max(watermark);
+    if watermark == seen.latest_notify_ms { seen.latest_notify_ids = previous.clone(); }
+    for item in open {
+        if item.created_at_ms == seen.latest_notify_ms {
+            seen.latest_notify_ids.insert(item.notify_id.clone());
+        }
+        if item.created_at_ms < watermark || (item.created_at_ms == watermark && previous.contains(&item.notify_id)) { continue; }
+        if remember(&mut seen.notifies, &item.notify_id) { fresh.push(item.clone()); }
+    }
+    if !seen.primed || upgrading {
         return Vec::new();
     }
     fresh.sort_by_key(|item| item.created_at_ms);
@@ -211,6 +235,8 @@ pub struct LastRecord {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RecordItem {
+    #[serde(default)]
+    pub msg_id: Option<String>,
     #[serde(default)]
     pub record_id: Option<String>,
     #[serde(default)]
@@ -347,6 +373,7 @@ pub fn notifying_schemas(answer: &Value) -> HashSet<(String, u64)> {
     schemas
         .iter()
         .filter(|schema| {
+            if schema.pointer("/presentation_schema/terminal_notify").and_then(Value::as_str) == Some("server") { return false; }
             let mode = schema.get("presentation_schema").and_then(|presentation| presentation.get("system_notify"));
             matches!(mode.and_then(Value::as_str), Some("progress") | Some("completion"))
         })
@@ -459,7 +486,7 @@ mod tests {
         assert!(alert.zone_host.is_empty());
         assert!(matches!(
             alert.target,
-            AlertTarget::Message { message: MessageRef { session_id, record_id: None }, .. } if session_id == "s"
+            AlertTarget::Message { message: MessageRef { msg_id: None, session_id, record_id: None }, .. } if session_id == "s"
         ));
     }
 
@@ -486,7 +513,7 @@ mod tests {
 
     #[test]
     fn a_read_record_is_removed_even_while_its_conversation_has_other_unread_messages() {
-        let message = MessageRef { session_id: "s".into(), record_id: Some("r1".into()) };
+        let message = MessageRef { msg_id: None, session_id: "s".into(), record_id: Some("r1".into()) };
         let mut row = session("s", 1, 2, "READ");
         row.last_record.as_mut().unwrap().record.record_id = Some("r1".into());
         assert_eq!(message.read_in(std::slice::from_ref(&row)), Some(true));
@@ -494,7 +521,7 @@ mod tests {
         row.last_record.as_mut().unwrap().record.record_id = Some("r2".into());
         assert_eq!(message.read_in(std::slice::from_ref(&row)), None);
 
-        let legacy = MessageRef { session_id: "s".into(), record_id: None };
+        let legacy = MessageRef { msg_id: None, session_id: "s".into(), record_id: None };
         assert_eq!(legacy.read_in(std::slice::from_ref(&row)), None);
         row.unread_count = 0;
         assert_eq!(legacy.read_in(&[row]), Some(true));
@@ -561,6 +588,20 @@ mod tests {
         assert_eq!(kevent_segment("did:bns:alice"), "x6469643a626e733a616c696365");
         assert_eq!(kevent_segment("plain-1_a"), "plain-1_a");
         assert_eq!(kevent_segment("xyz"), "x78797a");
+    }
+
+    #[test]
+    fn paging_past_seen_capacity_never_realerts() {
+        let mut seen = Seen::default();
+        let mut page = (0..650).map(|i| notify(&format!("n{i}"), "normal", i / 2)).collect::<Vec<_>>();
+        assert!(new_notifies(&mut seen, &page).is_empty());
+        seen.primed = true;
+        page.push(notify("later", "normal", 324));
+        assert_eq!(new_notifies(&mut seen, &page).len(), 1);
+        page.reverse();
+        assert!(new_notifies(&mut seen, &page).is_empty());
+        let mut legacy: Seen = serde_json::from_value(json!({"primed":true, "notifies":["n1"]})).unwrap();
+        assert!(new_notifies(&mut legacy, &page).is_empty());
     }
 
     #[test]

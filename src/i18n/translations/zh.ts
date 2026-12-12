@@ -453,6 +453,7 @@ export default {
         urgent: "紧急",
         mark_read: "标为已读",
         dismiss: "忽略",
+        end_question: "忽略将结束等待回答的任务。确定忽略吗？",
         mark_all: "全部标为已读",
         earlier: "显示更早的",
         empty: "还没有动态",

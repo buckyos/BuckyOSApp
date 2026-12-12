@@ -66,6 +66,7 @@ export class ClientRuntime {
     readonly formFactor: "desktop" | "mobile" = isMobileShell() ? "mobile" : "desktop";
     readonly frames: FrameHosts;
     readonly open: OpenService;
+    private account: string | null = null;
     private zones: ZoneView[] = [];
     private locale = "en";
     private hooks: RuntimeHooks | null = null;
@@ -106,6 +107,7 @@ export class ClientRuntime {
             onScroll: (view, scroll) => this.scrolled(view.id, scroll),
         });
         this.open = new OpenService({
+            account: () => this.account,
             zones: () => this.zones,
             formFactor: this.formFactor,
             locale: () => this.locale,
@@ -145,7 +147,8 @@ export class ClientRuntime {
         this.hooks = hooks;
     }
 
-    setZones(zones: ZoneView[]) {
+    setZones(zones: ZoneView[], account: string | null = null) {
+        this.account = account;
         const accents = (list: ZoneView[]) => list.map((zone) => `${zone.did}=${zone.accent ?? ""}`).join(" ");
         const changed = accents(this.zones) !== accents(zones);
         this.zones = zones;
@@ -323,6 +326,7 @@ export class ClientRuntime {
     }
 
     async openAlert(alert: Alert) {
+        if (this.account !== alert.account) return;
         if (alert.target.kind === "activity") {
             this.hooks?.showTab("activity");
             return;

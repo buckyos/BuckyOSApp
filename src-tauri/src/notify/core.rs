@@ -104,6 +104,7 @@ pub trait Host: Send + Sync {
     fn pending_messages(&self, _zone: &ZoneHandle) -> Vec<MessageRef> {
         Vec::new()
     }
+    fn open_notices(&self, _zone: &ZoneHandle, _open: &HashSet<String>) {}
     fn messages_read(&self, _zone: &ZoneHandle, _read: &HashSet<MessageRef>) {}
     fn alerts(&self, zone: &ZoneHandle, alerts: Vec<Alert>);
 }
@@ -205,14 +206,32 @@ impl Reader {
         // Nothing counts as told before it was shown: what fails on the way is read again.
         let mut seen = self.seen.clone();
 
-        let open = self.call("msg-center", "notify.list", json!({ "status": ["open"], "limit": 100 })).await?;
-        let open: Vec<NotifyItem> = parse_items(&open, "items");
+        let mut open = Vec::new();
+        let mut cursor = None::<String>;
+        let mut visited = HashSet::new();
+        let mut ids = HashSet::new();
+        loop {
+            let mut query = json!({ "status": ["open"], "limit": 200 });
+            if let Some(token) = cursor.take() { query["cursor"] = json!(token); }
+            let page = self.call("msg-center", "notify.list", query).await?;
+            let items: Vec<NotifyItem> = serde_json::from_value(page["items"].clone())
+                .map_err(|e| ZoneError::Protocol(format!("notify.list: {e}")))?;
+            open.extend(items.into_iter().filter(|n| n.delivery_mode.as_deref() != Some("conversation_only")
+                && n.status.as_deref().is_none_or(|s| s == "open") && ids.insert(n.notify_id.clone())));
+            let Some(next) = text(&page, "next_cursor") else { break; };
+            if !visited.insert(next.clone()) { return Err(ZoneError::Protocol("notify.list cursor loop".into())); }
+            cursor = Some(next);
+        }
+        if self.owner() != Some((owner.clone(), user_id.clone())) { return Err(ZoneError::Protocol("account changed".into())); }
+        self.host.open_notices(&self.handle, &ids);
+        seen.active_notices.retain(|id| ids.contains(id));
         let pending = self.host.pending_messages(&self.handle);
         let sessions = self.list_sessions(&owner, true).await?;
 
         let mut alerts = Vec::new();
         for item in new_notifies(&mut seen, &open) {
             if let Some(level) = item.alert_level() {
+                seen.active_notices.insert(item.notify_id.clone());
                 let (title, body) = item.title_and_body();
                 let mut alert = make_alert(
                     &self.handle,
@@ -244,6 +263,9 @@ impl Reader {
         }
         // The notifications and messages are there; counts that cannot be read stay what they were.
         let summary = self.summary(&owner, &open, &sessions).await;
+        if self.owner() != Some((owner.clone(), user_id.clone())) {
+            return Err(ZoneError::Protocol("account changed".into()));
+        }
         let urgent = open.iter().filter(|item| item.is_urgent()).map(|item| item.notify_id.clone()).collect();
         let unread = match summary {
             Ok(summary) => {
@@ -297,7 +319,7 @@ impl Reader {
             body,
             AlertLevel::Sound,
             AlertTarget::Message {
-                message: MessageRef { session_id: session.session_id.clone(), record_id: record.record_id },
+                message: MessageRef { session_id: session.session_id.clone(), msg_id: record.msg_id, record_id: record.record_id },
                 entity_id: peer,
             },
         );
@@ -464,7 +486,7 @@ impl Reader {
                 }
             }
         }
-        if !alerts.is_empty() {
+        if !alerts.is_empty() && self.owner().is_some_and(|(did, _)| did == owner) {
             self.host.alerts(&self.handle, alerts);
         }
     }
@@ -702,13 +724,13 @@ mod tests {
         reader.seen.primed = true;
         let session = serde_json::from_value(json!({
             "session_id": "older", "unread_count": 1,
-            "last_record": { "record": { "record_id": "r1", "box_kind": "INBOX", "state": "UNREAD", "from": "did:bns:bob" } }
+            "last_record": { "record": { "record_id": "r1", "msg_id": "m1", "box_kind": "INBOX", "state": "UNREAD", "from": "did:bns:bob" } }
         })).unwrap();
         rpc.answer("contact.list_contacts", Ok(json!([])));
         rpc.answer("group.list_by_member", Ok(json!({})));
         let alert = reader.message_alert("did:bns:alice", &session).await;
         assert_eq!(serde_json::to_value(&alert.target).unwrap(), json!({
-            "kind": "message", "session_id": "older", "entity_id": "did:bns:bob"
+            "kind": "message", "session_id": "older", "entity_id": "did:bns:bob", "msg_id": "m1"
         }));
         let manager = app.state::<NotifyManager>();
         manager.record_recent(std::slice::from_ref(&alert));
@@ -727,6 +749,18 @@ mod tests {
             rpc.answer("msg.get_record", answer);
             reader.poll(false).await.unwrap();
             assert_eq!(manager.has_recent(), keeps_alert);
+        }
+        let notice = make_alert(&zone, "notify:old", "old".into(), String::new(), AlertLevel::Silent,
+            AlertTarget::Notify { notify_id: "old".into(), link: None });
+        manager.record_recent(&[notice]);
+        reader.seen.primed = false;
+        for (items, keep) in [(json!([{"notify_id":"old"}]), true), (json!([]), false)] {
+            rpc.answer("notify.list", Ok(json!({"items":[{"notify_id":"first","level":"quiet"}],"next_cursor":"next"})));
+            rpc.answer("notify.list", Ok(json!({"items":items})));
+            rpc.answer("msg.list_sessions", Ok(json!({"items":[]})));
+            rpc.answer("notify.summary", Ok(json!({"messages":{"unread":0},"notify":{"open":1}})));
+            reader.poll(false).await.unwrap();
+            assert_eq!(manager.has_recent(), keep);
         }
     }
 

@@ -128,15 +128,13 @@ const ActivityList: React.FC<{
             feed.dismissTask(entry.item.taskId);
             return;
         }
+        if (entry.item.kind === "input" && !window.confirm(t("activity.end_question"))) return;
         void after(action === "read" ? feed.ackNotify(entry.item.notifyId) : feed.dismissNotify(entry.item.notifyId));
     };
 
     const open = async (entry: ActivityEntry) => {
-        const view = await clientRuntime.openActivity(zone, entry);
-        // Opened is read; what waits for an answer keeps waiting.
-        if (view && entry.kind === "notify" && entry.item.kind === "notice" && entry.item.status === "open") {
-            await after(feed.ackNotify(entry.item.notifyId));
-        }
+        await clientRuntime.openActivity(zone, entry);
+        await feed.refresh();
     };
 
     const statuses = Object.values(snapshot.status);

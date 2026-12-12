@@ -53,7 +53,10 @@ describe("external navigation", () => {
         const result = readLink(invoke, publicLink ? [alice] : [bob, alice, { host: "buckyos.ai", did: "did:web:buckyos.ai" }]);
         if (publicLink) expect(readLink(jump, [alice])).toEqual(result);
         if (invoke.includes("://owner.reset")) expect(result).toEqual({ kind: "reset-owner", zone: page.includes("sys.") ? "did:web:buckyos.ai" : alice.did });
-        else if (invoke.includes("://app.open")) expect(result).toMatchObject({ kind: "app", request: { zone: alice.did } });
+        else if (invoke.includes("://app.open") && !page.startsWith("https://sys.")) {
+            const params = new URL(invoke).searchParams;
+            expect(result).toMatchObject({ kind: "app", request: { zone: alice.did, app: params.get("app"), path: params.get("path") } });
+        }
         else {
             expect(result).toMatchObject({ kind: "registered", zone: alice.did });
             if (result.kind === "registered") expect(result.url.href).toBe(page);

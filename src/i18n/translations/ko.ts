@@ -400,6 +400,7 @@ export default {
         urgent: "긴급",
         mark_read: "읽음으로 표시",
         dismiss: "무시",
+        end_question: "질문을 무시하고 대기 중인 작업을 종료할까요?",
         mark_all: "모두 읽음으로 표시",
         earlier: "이전 항목 보기",
         empty: "아직 아무것도 없습니다",

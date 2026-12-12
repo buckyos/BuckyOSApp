@@ -411,6 +411,7 @@ const fr = {
         urgent: "Urgent",
         mark_read: "Marquer comme lu",
         dismiss: "Ignorer",
+        end_question: "Ignorer la question et terminer la tâche en attente ?",
         mark_all: "Tout marquer comme lu",
         earlier: "Afficher plus ancien",
         empty: "Rien pour l’instant",

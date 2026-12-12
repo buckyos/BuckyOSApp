@@ -315,11 +315,16 @@ impl Host for ServiceHost {
     }
 
     fn save_seen(&self, zone: &ZoneHandle, seen: &Seen) {
-        let all = {
+        let (all, previous) = {
             let mut inner = self.service.lock();
-            inner.seen.insert(seen_key(&zone.key), seen.clone());
-            inner.seen.clone()
+            let previous = inner.seen.insert(seen_key(&zone.key), seen.clone());
+            (inner.seen.clone(), previous)
         };
+        if let Some(previous) = previous {
+            for id in previous.active_notices.difference(&seen.active_notices) {
+                self.service.device.cancel(&format!("{}|notify:{id}", zone.key.zone));
+            }
+        }
         if let Err(error) = write_json(&self.service.dir.join(SEEN_FILE), &all) {
             log::warn!("[notify] saving failed: {error}");
         }

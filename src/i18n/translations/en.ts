@@ -455,6 +455,7 @@ export default {
         urgent: "Urgent",
         mark_read: "Mark as read",
         dismiss: "Dismiss",
+        end_question: "Dismiss this question and end the waiting task?",
         mark_all: "Mark all as read",
         earlier: "Show earlier",
         empty: "Nothing yet",

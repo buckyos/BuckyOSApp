@@ -411,6 +411,7 @@ const es = {
         urgent: "Urgente",
         mark_read: "Marcar como leído",
         dismiss: "Descartar",
+        end_question: "¿Descartar la pregunta y finalizar la tarea en espera?",
         mark_all: "Marcar todo como leído",
         earlier: "Mostrar anteriores",
         empty: "Aún no hay nada",

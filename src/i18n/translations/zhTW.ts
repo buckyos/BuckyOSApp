@@ -400,6 +400,7 @@ export default {
         urgent: "緊急",
         mark_read: "標為已讀",
         dismiss: "忽略",
+        end_question: "忽略將結束等待回答的任務。確定忽略嗎？",
         mark_all: "全部標為已讀",
         earlier: "顯示更早的",
         empty: "還沒有動態",

@@ -71,9 +71,9 @@ export function rowActions(entry: ActivityEntry): RowAction[] {
         case "message":
             return entry.item.unreadCount > 0 ? ["read"] : [];
         case "notify":
-            if (entry.item.status !== "open") return [];
-            // A notice is read; what waits for an answer can only be answered or dismissed.
-            return entry.item.kind === "notice" ? ["read"] : ["dismiss"];
+            if (entry.item.kind === "input") return entry.item.status === "open" ? ["dismiss"] : [];
+            if (entry.item.status === "read") return ["dismiss"];
+            return entry.item.status === "open" ? ["read", "dismiss"] : [];
         default:
             return isTaskFinished(entry.item.state) ? ["dismiss"] : [];
     }
@@ -81,7 +81,7 @@ export function rowActions(entry: ActivityEntry): RowAction[] {
 
 /** Whether "mark all read" would change anything. */
 export function canMarkAll(entries: readonly ActivityEntry[]): boolean {
-    return entries.some((entry) => rowActions(entry).length > 0 && !(entry.kind === "notify" && entry.item.kind === "input"));
+    return entries.some((entry) => rowActions(entry).includes("read"));
 }
 
 /** A label of the shared model by this client's own i18n keys: `tray.notify.todo` is `activity.label.notify_todo`. */

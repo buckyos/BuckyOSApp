@@ -400,6 +400,7 @@ export default {
         urgent: "緊急",
         mark_read: "既読にする",
         dismiss: "閉じる",
+        end_question: "質問を無視して待機中のタスクを終了しますか？",
         mark_all: "すべて既読にする",
         earlier: "以前のものを表示",
         empty: "まだ何もありません",

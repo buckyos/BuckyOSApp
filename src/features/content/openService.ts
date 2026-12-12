@@ -13,7 +13,9 @@ import {
     type HandlerPlan,
     type OpenRequest,
 } from "buckyos/content";
-import { activityPath, type ActivityEntry } from "@buckyos-desktop/activity/model.ts";
+import { notificationTarget } from "@buckyos-desktop/activity/notifies.ts";
+import { msgCenterOf } from "@buckyos-desktop/channel.ts";
+import { activityPath, notifyPath, type ActivityEntry } from "@buckyos-desktop/activity/model.ts";
 import { appName, appOfUrl, findApp, pagePath, pageUrl, readCatalog, type AppCatalog, type AppEntry } from "../apps/catalog";
 import { zoneChannel, zoneClients } from "../zone/channel";
 import { zoneTitle, type ZoneView } from "../zone/types";
@@ -34,6 +36,7 @@ export interface HandlerChoice {
 }
 
 export interface OpenServiceOptions {
+    account: () => string | null;
     zones: () => ZoneView[];
     formFactor: "desktop" | "mobile";
     locale: () => string;
@@ -229,21 +232,25 @@ export class OpenService {
     }
 
     openActivity(zone: ZoneView, entry: ActivityEntry): Promise<ViewInfo> {
-        const link = entry.kind === "notify" ? entry.item.link : undefined;
-        return this.openPreferred(zone, link, activityPath(entry));
+        if (this.zone(zone.did).session.identity?.did !== zone.session.identity?.did) return Promise.reject(new OpenError("not_owner", zone.did));
+        if (entry.kind === "notify") return this.openNotification(zone, entry.item.notifyId);
+        return this.openPage(zone, activityPath(entry));
     }
 
     /** Null: the alert is about several things, the Activity page shows them. */
     async openAlert(alert: Alert): Promise<ViewInfo | null> {
+        if (this.options.account() !== alert.account) throw new OpenError("not_owner", alert.zone);
         const zone = this.zone(alert.zone);
+        if (alert.zoneHost && alert.zoneHost !== zone.host) throw new OpenError("zone_not_found", alert.zone);
         const target = alert.target;
         switch (target.kind) {
             case "notify":
-                return this.openPreferred(zone, target.link ?? undefined, `/messagehub?notify=${encodeURIComponent(target.notify_id)}`);
+                return this.openNotification(zone, target.notify_id);
             case "message": {
                 const params = new URLSearchParams();
                 if (target.entity_id) params.set("entityId", target.entity_id);
                 params.set("sessionId", target.session_id);
+                if (target.msg_id) params.set("messageId", target.msg_id);
                 return this.openPage(zone, `/messagehub?${params.toString()}`);
             }
             case "task":
@@ -253,16 +260,22 @@ export class OpenService {
         }
     }
 
-    /** An app's own page for the matter, when it is one of this Zone's; else the system's. */
-    private async openPreferred(zone: ZoneView, link: string | undefined, fallback: string): Promise<ViewInfo> {
-        if (link) {
-            try {
-                return await this.openPage(zone, link);
-            } catch (error) {
-                console.info("[Open] the notification's own page is not one to open", link, error);
-            }
+    private async openNotification(zone: ZoneView, id: string): Promise<ViewInfo> {
+        const identity = zone.session.identity;
+        if (!identity) throw new OpenError("need_login", zone.did);
+        const account = this.options.account();
+        const view = await msgCenterOf(zoneChannel(zone)).notifyGet(id);
+        const current = this.zone(zone.did);
+        if (!account || account !== this.options.account() || current.host !== zone.host || current.session.identity?.did !== identity.did ||
+            view.to_user !== identity.user_id || view.notify_id !== id) throw new OpenError("not_owner", zone.did);
+        if (!["open", "read", "answered"].includes(view.status)) throw new OpenError("not_here", zone.did);
+        const target = notificationTarget(view);
+        try {
+            return await this.openPage(zone, target.href);
+        } catch (error) {
+            if (!(error instanceof OpenError) || !["unsupported", "app_not_found"].includes(error.reason) || target.href === notifyPath(id)) throw error;
+            return this.openPage(zone, notifyPath(id));
         }
-        return this.openPage(zone, fallback);
     }
 
     private async handlers(zone: ZoneView, source: OpenRequest["source"], hints: ContentHints): Promise<{ plans: HandlerPlan[]; catalog: AppCatalog }> {

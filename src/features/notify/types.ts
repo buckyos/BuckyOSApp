@@ -2,7 +2,7 @@ export type AlertLevel = "silent" | "sound" | "urgent";
 
 export type AlertTarget =
     | { kind: "notify"; notify_id: string; link: string | null }
-    | { kind: "message"; session_id: string; entity_id: string | null }
+    | { kind: "message"; msg_id?: string; session_id: string; entity_id: string | null }
     | { kind: "task"; task_id: string }
     | { kind: "activity" };
 

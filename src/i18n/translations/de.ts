@@ -411,6 +411,7 @@ const de = {
         urgent: "Dringend",
         mark_read: "Als gelesen markieren",
         dismiss: "Verwerfen",
+        end_question: "Frage verwerfen und die wartende Aufgabe beenden?",
         mark_all: "Alle als gelesen markieren",
         earlier: "Ältere anzeigen",
         empty: "Noch nichts",

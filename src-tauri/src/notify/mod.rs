@@ -382,6 +382,19 @@ impl<R: Runtime> Host for ClientHost<R> {
     }
 
     #[cfg(desktop)]
+    fn open_notices(&self, zone: &ZoneHandle, open: &HashSet<String>) {
+        let manager = self.app.state::<NotifyManager>();
+        let mut inner = manager.lock();
+        let len = inner.recent.len();
+        inner.recent.retain(|a| a.account != zone.key.account || a.zone != zone.key.zone
+            || !matches!(&a.target, AlertTarget::Notify { notify_id, .. } if !open.contains(notify_id)));
+        if inner.recent.len() != len {
+            drop(inner);
+            crate::tray::notifications_changed(&self.app);
+        }
+    }
+
+    #[cfg(desktop)]
     fn messages_read(&self, zone: &ZoneHandle, read: &HashSet<MessageRef>) {
         if self.app.state::<NotifyManager>().remove_read_messages(&zone.key, read) {
             crate::tray::notifications_changed(&self.app);
@@ -446,12 +459,38 @@ pub fn notify_recent(manager: State<'_, NotifyManager>) -> Vec<Alert> {
     manager.recent()
 }
 
-/// Dismisses this device's tray history across all Zones.
 #[cfg(desktop)]
-#[tauri::command(async)]
-pub fn notify_clear_recent<R: Runtime>(app: AppHandle<R>, manager: State<'_, NotifyManager>) {
-    manager.lock().recent.clear();
+#[tauri::command]
+pub async fn notify_clear_recent<R: Runtime>(app: AppHandle<R>, manager: State<'_, NotifyManager>) -> Result<(), String> {
+    let zones = app.try_state::<ZoneManager>().ok_or("Zone unavailable")?;
+    let mut failed = false;
+    for alert in manager.recent() {
+        let Some(zone) = zones.handle(&app, &alert.zone).ok().filter(|z| z.key.account == alert.account && z.host() == alert.zone_host) else {
+            failed = true;
+            continue;
+        };
+        let call = |method, params| zones.sessions.call(&zone.key, zone.host(), "msg-center", method, params);
+        let cleared = match &alert.target {
+            AlertTarget::Notify { notify_id, .. } => {
+                let params = json!({"notify_id": notify_id});
+                match call("notify.get", params.clone()).await {
+                    Ok(view) if view["kind"] == "input" && view["status"] == "open" => continue,
+                    Ok(view) if view["kind"] == "notice" => call("notify.dismiss", params).await.is_ok(),
+                    Ok(view) => view["kind"] == "input",
+                    Err(_) => false,
+                }
+            }
+            AlertTarget::Message { message, .. } => match &message.record_id {
+                Some(id) => call("msg.update_record_state", json!({"record_id": id, "new_state":"READ"})).await.is_ok(),
+                None => false,
+            },
+            _ => true,
+        };
+        if cleared { manager.lock().recent.retain(|a| a != &alert); } else { failed = true; }
+    }
     crate::tray::notifications_changed(&app);
+    wake_all(&app);
+    if failed { Err("Some reminders could not be cleared".into()) } else { Ok(()) }
 }
 
 // Not on the main thread: the tray's menu is changed through it.
@@ -516,7 +555,7 @@ mod tests {
     use tauri::test::{mock_builder, mock_context, noop_assets};
 
     fn message_ref(session: &str, sequence: u64) -> MessageRef {
-        MessageRef { session_id: session.into(), record_id: Some(format!("r{sequence}")) }
+        MessageRef { msg_id: None, session_id: session.into(), record_id: Some(format!("r{sequence}")) }
     }
 
     fn alert(zone: &str, session: &str, sequence: u64) -> Alert {
@@ -546,7 +585,11 @@ mod tests {
         assert!(manager.has_recent());
         assert_eq!(manager.recent().len(), 2);
 
-        notify_clear_recent(app.handle().clone(), app.state());
+        for zone in ["home", "work"] {
+            let key = ZoneKey { account: manager.recent()[0].account.clone(), zone: zone.into() };
+            let read = manager.pending_messages(&key).into_iter().collect();
+            manager.remove_read_messages(&key, &read);
+        }
         assert!(!manager.has_recent());
         assert!(manager.recent().is_empty());
 
