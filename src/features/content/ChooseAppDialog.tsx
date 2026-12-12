@@ -11,7 +11,7 @@ export const ChooseAppDialog: React.FC<{ choice: ChoicePrompt }> = ({ choice }) 
     return (
         <Dialog
             open
-            title={t("open.choose_title")}
+            title={t(choice.zonePicker ? "zones.title" : "open.choose_title")}
             message={choice.name}
             onClose={() => choice.answer(null)}
             testId="choose-app-dialog"
@@ -20,9 +20,9 @@ export const ChooseAppDialog: React.FC<{ choice: ChoicePrompt }> = ({ choice }) 
             {choice.handlers.length > 0 ? (
                 <div className="ui-card">
                     {choice.handlers.map((handler) => (
-                        <button key={handler.key} type="button" className="ui-row" onClick={() => choice.answer(handler.key)}>
+                        <button key={handler.key} autoFocus={choice.candidate === handler.key} type="button" className="ui-row" onClick={() => choice.answer(handler.key)}>
                             <span className="ui-row-text">
-                                <span className="ui-row-title">{handler.label}</span>
+                                <span className="ui-row-title">{handler.label}{choice.candidate === handler.key ? " ✓" : ""}</span>
                             </span>
                         </button>
                     ))}

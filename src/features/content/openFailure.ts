@@ -24,6 +24,8 @@ export interface FailureTold {
 }
 
 export function failureText(t: (key: string, params?: Record<string, string>) => string, failure: FailureTold, names: { zone: string; app: string }): string {
+    if (failure.reason === "not_owner") return t("zones.reset.not_owner");
+    if (failure.reason === "zone_not_found") return t("open.failure.zone_not_found") + " " + t("zones.add");
     if (failure.reason === "not_here") return t("open.failure.not_here", { platform: isIosShell() ? "iOS" : "Android" });
     if (failure.reason === "failed" && failure.detail) return t("open.failure.failed_because", { reason: failure.detail });
     return t(`open.failure.${failure.reason}`, names);

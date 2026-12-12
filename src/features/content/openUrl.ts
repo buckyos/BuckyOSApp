@@ -1,6 +1,5 @@
-// What a link means to the client: a page of a listed Zone, a Zone's "open this app" / "open this
-// content" entry, or `buckyos://app.open`. Everything else is not the client's.
-import { parseAppOpenUrl, parseSystemOpenApp, type OpenAppRequest } from "buckyos/open-app";
+import { DEFAULT_JUMP_BASE_URL, invokeToZoneUrl, jumpToInvoke, parseInvokeUrl } from "buckyos/invoke";
+import { parseSystemOpenApp, type OpenAppRequest } from "buckyos/open-app";
 import { parseSystemOpen, type SystemOpenRequest } from "buckyos/content";
 
 export interface ListedZone {
@@ -9,6 +8,9 @@ export interface ListedZone {
 }
 
 export type LinkMeaning =
+    | { kind: "choose-zone"; link: string; candidate?: string }
+    | { kind: "reset-owner"; zone: string }
+    | { kind: "registered"; zone: string; url: URL }
     | { kind: "page"; zone: string; url: URL }
     | { kind: "app"; request: OpenAppRequest }
     | { kind: "content"; zone: string; open: SystemOpenRequest }
@@ -24,18 +26,34 @@ export function zoneOfHost<Z extends ListedZone>(zones: readonly Z[], host: stri
 }
 
 export function readLink(link: string, zones: readonly ListedZone[]): LinkMeaning {
+    if (link.startsWith(DEFAULT_JUMP_BASE_URL + "/")) {
+        try { link = jumpToInvoke(link); } catch { return { kind: "unsupported" }; }
+    }
     if (/^buckyos:/i.test(link)) {
-        const open = parseAppOpenUrl(link);
-        if (!open) return { kind: "unsupported" };
-        const zone = zones.find((candidate) => candidate.host === open.zoneHost.toLowerCase());
+        const call = parseInvokeUrl(link);
+        if (!call) return { kind: "unsupported" };
+        const { targetHost, action, params } = call;
+        if (!targetHost) {
+            if (!zones.length) return { kind: "unknown-zone" };
+            if (zones.length > 1) {
+                const candidate = zones.find((z) => z.host === params.zone || `sys.${z.host}` === params.zone)?.did;
+                return { kind: "choose-zone", link, candidate };
+            }
+            return { kind: "registered", zone: zones[0].did, url: new URL(invokeToZoneUrl(link, zones[0].host)) };
+        }
+        const zone = zones.find((z) => z.host === targetHost.replace(/^sys\./, ""));
         if (!zone) return { kind: "unknown-zone" };
+        if (action === "owner.reset") return { kind: "reset-owner", zone: zone.did };
+        if (action !== "app.open" || targetHost.startsWith("sys.")) {
+            return { kind: "registered", zone: zone.did, url: new URL(invokeToZoneUrl(link)) };
+        }
         return {
             kind: "app",
             request: {
                 zone: zone.did,
-                app: open.app,
-                ...(open.path !== undefined ? { path: open.path } : {}),
-                ...(open.window !== undefined ? { window: open.window } : {}),
+                app: params.app,
+                ...(params.path !== undefined ? { path: params.path } : {}),
+                ...(params.window !== undefined ? { window: params.window } : {}),
             },
         };
     }

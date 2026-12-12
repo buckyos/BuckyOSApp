@@ -1,6 +1,3 @@
-//! `buckyos://` links from outside. The client only passes them on: the local page parses them
-//! (`parseAppOpenUrl`) and refuses everything but `app.open` to a listed Zone.
-
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::content::{OpenUrlRequest, OPEN_URL_EVENT};
@@ -17,8 +14,20 @@ struct PendingState {
     links: Vec<String>,
 }
 
+fn accepts(url: &str) -> bool {
+    if url.len() > 8192 {
+        return false;
+    }
+    if url.starts_with("buckyos://") {
+        return true;
+    }
+    url.strip_prefix("https://jump.buckyos.org/go/")
+        .and_then(|rest| rest.split_once('#'))
+        .is_some_and(|(action, params)| matches!(action, "app.install" | "file.saveas") && !params.is_empty())
+}
+
 pub fn open<R: Runtime>(app: &AppHandle<R>, url: &str) {
-    if !url.starts_with(&format!("{SCHEME}://")) || url.len() > 4096 {
+    if !accepts(url) {
         log::info!("[deeplink] ignored a link");
         return;
     }
@@ -39,7 +48,7 @@ fn emit<R: Runtime>(app: &AppHandle<R>, url: String) {
 /// The links on a process's command line (Windows and Linux start a second process with them).
 #[cfg(desktop)]
 pub fn open_arguments<R: Runtime>(app: &AppHandle<R>, arguments: &[String]) -> bool {
-    let links: Vec<&String> = arguments.iter().filter(|argument| argument.starts_with(&format!("{SCHEME}://"))).collect();
+    let links: Vec<&String> = arguments.iter().filter(|argument| accepts(argument)).collect();
     for link in &links {
         open(app, link);
     }
@@ -60,4 +69,15 @@ pub fn deeplink_ready(app: AppHandle) {
     }
     #[cfg(target_os = "android")]
     crate::content::mobile::page_ready(&app);
+}
+
+#[test]
+fn public_app_links_are_scoped_and_bounded() {
+    assert!(accepts("https://jump.buckyos.org/go/app.install#v=1&identifier=a"));
+    assert!(!accepts("https://jump.buckyos.org/go/owner.reset#v=1"));
+    assert!(!accepts("https://jump.buckyos.org.evil/go/file.saveas#v=1"));
+    assert!(!accepts("https://jump.buckyos.org/"));
+    let limit = format!("buckyos://{}", "x".repeat(8182));
+    assert!(accepts(&limit));
+    assert!(!accepts(&(limit + "x")));
 }

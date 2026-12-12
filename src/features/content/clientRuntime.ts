@@ -15,6 +15,7 @@ import type { ZoneView } from "../zone/types";
 import * as api from "./api";
 import { tabOfView, type PhoneTab } from "./phoneTabs";
 import { FrameHosts, type HostedView } from "./frameHosts";
+import { readLink } from "./openUrl";
 import { OpenService, type HandlerChoice } from "./openService";
 import { frontChanged } from "./mobileViews";
 import { openErrorOf } from "./openFailure";
@@ -35,6 +36,7 @@ export interface RuntimeSnapshot {
     /** Phone: the Zone being left; its views end and none is opened again. */
     leaving: string | null;
     choice: ChoicePrompt | null;
+    resetOwner?: string;
     /** A Zone the user has to sign in to before something can go on. */
     signIn: string | null;
     /** The last thing that could not be opened. */
@@ -301,7 +303,18 @@ export class ClientRuntime {
         return this.run(this.open.open({ zone, app, ...(path ? { path } : {}) }));
     }
 
+    dismissReset() {
+        this.patch({ resetOwner: undefined });
+    }
+
     openLink(link: string) {
+        const meaning = readLink(link, this.zones);
+        if (meaning.kind === "reset-owner") {
+            const zone = this.zones.find((entry) => entry.did === meaning.zone);
+            if (zone?.source !== "owner") return this.run(Promise.reject(new OpenError("not_owner")));
+            this.patch({ resetOwner: zone.did });
+            return Promise.resolve(null);
+        }
         return this.run(this.open.openLink(link));
     }
 

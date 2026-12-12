@@ -26,6 +26,8 @@ const CATALOG_FRESH_MS = 60_000;
 export const HOME_APP = "desktop";
 
 export interface HandlerChoice {
+    zonePicker?: boolean;
+    candidate?: string;
     zone: string;
     name: string;
     handlers: { key: string; label: string }[];
@@ -175,12 +177,31 @@ export class OpenService {
     }
 
     async openLink(link: string): Promise<ViewInfo> {
-        const meaning = readLink(link, this.options.zones());
+        const zones = this.options.zones();
+        let meaning = readLink(link, zones);
+        if (meaning.kind === "choose-zone") {
+            const selected = await this.options.choose({
+                zonePicker: true, candidate: meaning.candidate, zone: "", name: "",
+                handlers: zones.map((z) => ({ key: z.did, label: z.host })),
+            });
+            if (!selected) throw new OpenError("canceled");
+            meaning = readLink(meaning.link, [this.zone(selected)]);
+        }
         switch (meaning.kind) {
             case "app":
                 return this.open(meaning.request);
             case "content":
                 return this.openContent(meaning.zone, meaning.open.request, meaning.open.target, { hints: meaning.open.hints, from: meaning.open.from });
+            case "registered": {
+                const zone = this.zone(meaning.zone);
+                const { hostname, pathname, search, hash } = meaning.url;
+                const id = hostname.startsWith("share.") ? "share" : "sysdlg";
+                const entry: AppEntry = {
+                    id, instance: `${id}:${hostname}`, names: {}, name: zoneTitle(zone), icon: null,
+                    home: "/", host: hostname, kind: "app", window: readAppWindowDeclaration({}), launcher: false,
+                };
+                return this.openEntry(zone, entry, { zone: zone.did, app: id, path: pathname + search + hash });
+            }
             case "page": {
                 const zone = this.zone(meaning.zone);
                 let path = "/";

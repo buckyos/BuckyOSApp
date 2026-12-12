@@ -27,7 +27,7 @@ export interface OpenViewRequest {
 }
 
 /** `canceled`: the user decided against it, there is nothing to tell. `not_here`: this platform has it not. */
-export type OpenFailure = "zone_not_found" | "app_not_found" | "need_login" | "unreachable" | "unsupported" | "not_here" | "canceled" | "failed";
+export type OpenFailure = "not_owner" | "zone_not_found" | "app_not_found" | "need_login" | "unreachable" | "unsupported" | "not_here" | "canceled" | "failed";
 
 /** An open request that could not be carried out, for the page to tell the user. */
 export class OpenError extends Error {

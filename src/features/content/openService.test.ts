@@ -231,3 +231,18 @@ describe("opening content", () => {
         await expect(canceled.openContent(bob.did, { source }, "chooser")).rejects.toBeInstanceOf(OpenError);
     });
 });
+
+it("opens registered pages without an app catalog, asking only for an unbound intent", async () => {
+    const choose = vi.fn(async () => carol.did);
+    const open = service({ choose, readCatalog: vi.fn() });
+    await open.openLink("https://jump.buckyos.org/go/app.install#v=1&identifier=notes&zone=bob.example");
+    await open.openLink("buckyos://dialog.open?v=1&zone=bob.example&intent=file.saveas&url=https%3A%2F%2Fcdn.example%2Ffile");
+    await open.openLink("buckyos://share.open?v=1&zone=carol.example&token=abc");
+    expect(choose).toHaveBeenCalledTimes(1);
+    expect(choose).toHaveBeenCalledWith(expect.objectContaining({ candidate: bob.did }));
+    expect(opened.map(v => v.url)).toEqual([
+        "https://carol.example/sysdlg/app_installer?identifier=notes",
+        "https://bob.example/sysdlg/saveas?url=https%3A%2F%2Fcdn.example%2Ffile",
+        "https://share.carol.example/s/abc",
+    ]);
+});

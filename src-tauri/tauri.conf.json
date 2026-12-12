@@ -59,6 +59,12 @@
                         "buckyos"
                     ],
                     "appLink": false
+                },
+                {
+                    "scheme": ["https"],
+                    "host": "jump.buckyos.org",
+                    "pathPrefix": ["/go/"],
+                    "appLink": true
                 }
             ],
             "desktop": {

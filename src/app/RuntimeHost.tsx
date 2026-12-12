@@ -8,6 +8,7 @@ import { askConfirm, ConfirmHost } from "../components/ui/confirm";
 import { Dot } from "../components/ui/States";
 import { backInView, backTarget } from "../features/container/back";
 import { clientRuntime } from "../features/content/clientRuntime";
+import { ResetOwnerPasswordDialog } from "../features/zone/ResetOwnerPasswordDialog";
 import { ChooseAppDialog } from "../features/content/ChooseAppDialog";
 import { backStack, setNativeLabels, shareFile, toBackground } from "../features/content/mobileViews";
 import { failureText } from "../features/content/openFailure";
@@ -55,7 +56,7 @@ function showWindow() {
 export const RuntimeHost: React.FC = () => {
     const { t, locale, contentLocale } = useI18n();
     const navigate = useNavigate();
-    const { zones, current } = useZones();
+    const { zones, current, loading, account } = useZones();
     const { switchTo } = useZoneActions();
     const runtime = useRuntime();
 
@@ -124,8 +125,10 @@ export const RuntimeHost: React.FC = () => {
     React.useEffect(() => clientRuntime.setLocale(contentLocale), [contentLocale]);
     React.useEffect(() => subscribeTheme(() => clientRuntime.themeChanged()), []);
     React.useEffect(() => {
+        if (loading) return;
         clientRuntime.start().catch((error) => console.error("[Runtime] starting failed", error));
-    }, []);
+    }, [loading]);
+    React.useEffect(() => clientRuntime.dismissReset(), [account]);
 
     React.useEffect(() => {
         setNotifyLabels({
@@ -141,6 +144,10 @@ export const RuntimeHost: React.FC = () => {
     useFirstPermission(zones.some((zone) => zone.session.state === "signed_in"));
     useReconnect(current?.did, current?.session.state === "offline");
 
+    const owner = zones.find((zone) => zone.did === runtime.resetOwner && zone.source === "owner");
+    React.useEffect(() => {
+        if ((owner || runtime.choice) && !isMobileShell()) showWindow();
+    }, [owner, runtime.choice]);
     const signInZone = runtime.signIn ? zones.find((zone) => zone.did === runtime.signIn) : undefined;
     // What the main window has to say or ask may come from a link or a notification while it is hidden.
     const asks = `${runtime.failure?.at ?? ""}|${runtime.signIn ?? ""}`;
@@ -159,6 +166,7 @@ export const RuntimeHost: React.FC = () => {
 
     return (
         <>
+            {owner ? <ResetOwnerPasswordDialog key={owner.did} zone={owner} onClose={() => clientRuntime.dismissReset()} /> : null}
             {signInZone ? <SignInDialog key={signInZone.did} zone={signInZone} onClose={() => clientRuntime.askSignIn(null)} /> : null}
             <ConfirmHost />
             {runtime.choice ? <ChooseAppDialog key={runtime.choice.name} choice={runtime.choice} /> : null}

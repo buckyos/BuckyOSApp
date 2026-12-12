@@ -40,3 +40,33 @@ describe("links", () => {
         expect(readLink("buckyos://sign.payload?v=1&request_url=https%3A%2F%2Fa.b", zones)).toEqual({ kind: "unsupported" });
     });
 });
+
+import vectors from "buckyos/invoke-vectors";
+import { jumpToInvoke } from "buckyos/invoke";
+
+describe("external navigation", () => {
+    const alice = { host: "alice.web3.buckyos.ai", did: "did:bns:alice" };
+    const bob = { host: "bob.web3.buckyos.ai", did: "did:bns:bob" };
+    it.each(vectors.valid)("matches %s", (jump, invoke, page) => {
+        expect(jumpToInvoke(jump)).toBe(invoke);
+        const publicLink = jump.startsWith("https://jump.buckyos.org/");
+        const result = readLink(invoke, publicLink ? [alice] : [bob, alice, { host: "buckyos.ai", did: "did:web:buckyos.ai" }]);
+        if (publicLink) expect(readLink(jump, [alice])).toEqual(result);
+        if (invoke.includes("://owner.reset")) expect(result).toEqual({ kind: "reset-owner", zone: page.includes("sys.") ? "did:web:buckyos.ai" : alice.did });
+        else if (invoke.includes("://app.open")) expect(result).toMatchObject({ kind: "app", request: { zone: alice.did } });
+        else {
+            expect(result).toMatchObject({ kind: "registered", zone: alice.did });
+            if (result.kind === "registered") expect(result.url.href).toBe(page);
+        }
+    });
+    it.each(vectors.invalid)("refuses %s", (link) => {
+        if (link.startsWith("https://")) expect(() => jumpToInvoke(link)).toThrow();
+        else expect(readLink(link, [alice])).toEqual({ kind: "unsupported" });
+    });
+    it("does not guess a target or accept a suffix as a Zone", () => {
+        const link = "https://jump.buckyos.org/go/app.install#v=1&zone=alice.web3.buckyos.ai&identifier=notes";
+        expect(readLink(link, [])).toEqual({ kind: "unknown-zone" });
+        expect(readLink(link, [bob, alice])).toMatchObject({ kind: "choose-zone", candidate: alice.did });
+        expect(readLink("buckyos://owner.reset?v=1&zone=alice.web3.buckyos.ai", [bob])).toEqual({ kind: "unknown-zone" });
+    });
+});
