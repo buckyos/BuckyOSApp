@@ -4,6 +4,8 @@
 <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Apps of your Zone use the microphone when you record or call.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>AI Workspace uses your location to center the map. You choose whether to share it.</string>
     <key>NSCameraUsageDescription</key>
     <string>Apps of your Zone use the camera when you take pictures or call.</string>
     <key>NSLocalNetworkUsageDescription</key>

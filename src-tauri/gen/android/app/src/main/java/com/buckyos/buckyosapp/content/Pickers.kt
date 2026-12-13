@@ -47,17 +47,17 @@ class FileChooser(activity: AppCompatActivity) {
 }
 
 /** A runtime permission of the app, asked when it is needed. */
-class PermissionAsker(private val activity: AppCompatActivity, private val permission: String) {
+class PermissionAsker(private val activity: AppCompatActivity, private vararg val permissions: String) {
   private var waiting: ArrayList<(Boolean) -> Unit> = ArrayList()
 
-  private val launcher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+  private val launcher = activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     val callbacks = waiting
     waiting = ArrayList()
-    callbacks.forEach { it(granted) }
+    callbacks.forEach { it(grants.values.any { allowed -> allowed }) }
   }
 
   val granted: Boolean
-    get() = ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
+    get() = permissions.any { ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED }
 
   fun request(done: (Boolean) -> Unit) {
     if (granted) {
@@ -65,11 +65,14 @@ class PermissionAsker(private val activity: AppCompatActivity, private val permi
       return
     }
     waiting.add(done)
-    if (waiting.size == 1) launcher.launch(permission)
+    if (waiting.size == 1) launcher.launch(arrayOf(*permissions))
   }
 
   companion object {
     fun microphone(activity: AppCompatActivity) = PermissionAsker(activity, Manifest.permission.RECORD_AUDIO)
+
+    fun location(activity: AppCompatActivity) =
+      PermissionAsker(activity, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
 
     /** From API 37 on. */
     fun localNetwork(activity: AppCompatActivity) = PermissionAsker(activity, "android.permission.ACCESS_LOCAL_NETWORK")

@@ -47,12 +47,14 @@ class ContentView(
   private var gone = false
   private var arriving = false
   private var microphoneAllowed = false
+  private var locationRequest = 0
 
   init {
     Profiles.use(web, profile)
     web.setBackgroundColor(Color.TRANSPARENT)
     web.settings.apply {
       javaScriptEnabled = true
+      setGeolocationEnabled(bridgeSupported)
       domStorageEnabled = true
       mediaPlaybackRequiresUserGesture = false
       useWideViewPort = true
@@ -67,6 +69,7 @@ class ContentView(
     }
     // Both or none: a bridge whose caller cannot be told apart is no bridge.
     if (bridgeSupported) {
+      WebViewCompat.addDocumentStartJavaScript(web, locationPolicy, setOf("*"))
       WebViewCompat.addWebMessageListener(web, PORT, originRules) { _, message, origin, isMainFrame, reply ->
         val text = message.data
         if (text != null) plugin.onMessage(this, origin.toString(), isMainFrame, text, reply)
@@ -91,6 +94,7 @@ class ContentView(
 
   /** Hidden, the page is like a tab in the background: no animation, slow timers; sound goes on. */
   fun setShown(shown: Boolean) {
+    if (!shown) locationRequest++
     web.visibility = if (shown) View.VISIBLE else View.INVISIBLE
     if (shown) web.onResume() else web.onPause()
   }
@@ -117,6 +121,7 @@ class ContentView(
       !NativeBridge.onNavigate(id, request.url.toString(), request.isForMainFrame, false)
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+      locationRequest++
       failed = false
       if (arriving) web.clearHistory()
       arriving = false
@@ -214,8 +219,29 @@ class ContentView(
       askMicrophone { allowed -> if (allowed) request.grant(request.resources) else request.deny() }
     }
 
-    override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
-      callback.invoke(origin, false, false)
+    override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+      val request = ++locationRequest
+      val uri = Uri.parse(origin)
+      val host = uri.host.orEmpty().lowercase()
+      fun current(): Boolean {
+        if (gone || failed || !web.isShown || request != locationRequest || activity.isFinishing) return false
+        val page = web.url?.let(Uri::parse) ?: return false
+        return page.scheme == "https" && page.host.equals(host, true) && page.port in listOf(-1, 443)
+      }
+      fun finish(allow: Boolean) = callback.invoke(origin, allow && current(), false)
+      if (uri.scheme != "https" || uri.port !in listOf(-1, 443) || !isInZone(host) ||
+        !host.endsWith(".$zoneHost") || !host.removeSuffix(".$zoneHost").matches(Regex("aiws-[a-z0-9]+")) || !current()) {
+        finish(false)
+        return
+      }
+      Dialogs.askPermission(activity, label, host, location = true) { allowed ->
+        if (allowed && current()) activity.locationPermission.request(::finish) else finish(false)
+      }
+    }
+
+    override fun onGeolocationPermissionsHidePrompt() {
+      locationRequest++
+    }
 
     override fun onShowCustomView(view: View, callback: CustomViewCallback) = activity.enterFullscreen(view, callback)
 
@@ -228,7 +254,7 @@ class ContentView(
       activity.microphone.request(done)
       return
     }
-    Dialogs.askMicrophone(activity, label, zoneHost) { allowed ->
+    Dialogs.askPermission(activity, label, zoneHost, location = false) { allowed ->
       if (!allowed || gone) {
         done(false)
       } else {
@@ -242,6 +268,23 @@ class ContentView(
 
   companion object {
     const val PORT = "__buckyPort"
+
+    private val locationPolicy = """
+      (() => {
+        if (typeof Geolocation !== "function") return;
+        const locate = Geolocation.prototype.getCurrentPosition;
+        const refuse = (_, failed) => {
+          const error = { code: 1, message: "not available", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
+          if (typeof failed === "function") setTimeout(() => failed(error), 0);
+          return 0;
+        };
+        Geolocation.prototype.getCurrentPosition = function (...args) {
+          if (window !== window.top || document.hidden || !navigator.userActivation?.isActive) return refuse(...args);
+          return locate.apply(this, args);
+        };
+        Geolocation.prototype.watchPosition = refuse;
+      })();
+    """.trimIndent()
 
     val bridgeSupported: Boolean
       get() = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&

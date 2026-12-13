@@ -739,6 +739,7 @@ export default {
         allow: "允許",
         deny: "不允許",
         mic_ask: "{{app}}（{{zone}}）想使用麥克風",
+        location_ask: "允許{{app}}（{{zone}}）在地圖上顯示你的位置嗎？",
     },
     music: {
         title: "音樂",

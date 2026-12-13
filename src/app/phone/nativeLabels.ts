@@ -37,5 +37,6 @@ export function nativeLabels(t: Translate): NativeLabels {
         allow: t("native.allow"),
         deny: t("native.deny"),
         micAsk: t("native.mic_ask", names),
+        locationAsk: t("native.location_ask", names),
     };
 }

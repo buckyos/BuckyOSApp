@@ -750,6 +750,7 @@ const fr = {
         allow: "Autoriser",
         deny: "Ne pas autoriser",
         mic_ask: "{{app}} ({{zone}}) veut utiliser le micro",
+        location_ask: "Autoriser {{app}} ({{zone}}) à afficher votre position sur la carte ?",
     },
     music: {
         title: "Musique",

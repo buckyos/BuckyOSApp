@@ -27,6 +27,7 @@ class MainActivity : TauriActivity() {
   val microphone = PermissionAsker.microphone(this)
   val notifications = PermissionAsker.notifications(this)
   val localNetwork = PermissionAsker.localNetwork(this)
+  val locationPermission = PermissionAsker.location(this)
   lateinit var container: ContainerLayout
     private set
   private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null

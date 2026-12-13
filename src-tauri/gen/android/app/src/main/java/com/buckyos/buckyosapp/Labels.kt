@@ -42,6 +42,7 @@ class Labels private constructor(private val values: JSONObject) {
   val allow get() = text("allow", "Allow")
   val deny get() = text("deny", "Don't allow")
   val micAsk get() = text("micAsk", "{app} ({zone}) wants to use the microphone")
+  val locationAsk get() = text("locationAsk", "Allow {app} ({zone}) to show your location on the map?")
 
   companion object {
     const val FILE = "native-labels.json"

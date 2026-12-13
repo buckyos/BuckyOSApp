@@ -794,6 +794,7 @@ export default {
         allow: "Allow",
         deny: "Don’t allow",
         mic_ask: "{{app}} ({{zone}}) wants to use the microphone",
+        location_ask: "Allow {{app}} ({{zone}}) to show your location on the map?",
     },
     music: {
         title: "Music",

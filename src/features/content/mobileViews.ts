@@ -69,6 +69,7 @@ export interface NativeLabels {
     deny: string;
     /** With `{app}` and `{zone}`. */
     micAsk: string;
+    locationAsk: string;
 }
 
 export interface NativeStatus {

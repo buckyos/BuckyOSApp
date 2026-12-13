@@ -40,7 +40,7 @@ final class ContentView: NSObject {
     // The handler is there for every page and frame of the view; who may call is decided in Rust.
     // The scripts are for the pages of the rules only.
     configuration.userContentController.addUserScript(
-      WKUserScript(source: Self.nowhere, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+      WKUserScript(source: Self.locationPolicy(zoneHost), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     configuration.userContentController.addUserScript(
       WKUserScript(source: Self.guarded(script, rules: rules), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
     web = WKWebView(frame: .zero, configuration: configuration)
@@ -75,19 +75,28 @@ final class ContentView: NSObject {
 
   private static let handler = "buckyPort"
 
-  /// Where the user is, no page gets to know. The system would leave a request without an answer.
-  private static let nowhere = """
+  private static func locationPolicy(_ zoneHost: String) -> String {
+    """
     (() => {
       if (typeof Geolocation !== "function") return;
+      const zone = \(literal(zoneHost));
+      const workspace = window === window.top && location.protocol === "https:" && !location.port
+        && zone && location.hostname.endsWith("." + zone)
+        && /^aiws-[a-z0-9]+$/.test(location.hostname.slice(0, -zone.length - 1));
+      const locate = Geolocation.prototype.getCurrentPosition;
       const refuse = (_, failed) => {
         const error = { code: 1, message: "not available", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
         if (typeof failed === "function") setTimeout(() => failed(error), 0);
         return 0;
       };
-      Geolocation.prototype.getCurrentPosition = refuse;
+      Geolocation.prototype.getCurrentPosition = function (...args) {
+        if (!workspace || document.hidden || !navigator.userActivation?.isActive) return refuse(...args);
+        return locate.apply(this, args);
+      };
       Geolocation.prototype.watchPosition = refuse;
     })();
     """
+  }
 
   /// The scripts run where the rules allow, and the native bridge looks like Android's.
   private static func guarded(_ script: String, rules: [String]) -> String {
