@@ -8,7 +8,7 @@
 // parts that take touches are kept from the content view below (`useBlock`), and over a content view on
 // iOS their glass is drawn natively under this page (`useGlass`). `standard` is one opaque block.
 import React from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Globe, Lock, Minus, PanelLeft, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, CircleMinus, Ellipsis, Globe, Lock, PanelLeft, Search, X } from "lucide-react";
 import type { HeaderAction, HeaderEvent, HeaderSecondRow } from "buckyos/app-frame";
 import type { HeaderMenuEntry, HeaderModel } from "@buckyos-desktop/appframe/header.ts";
 import { Avatar } from "../../components/ui/Avatar";
@@ -477,7 +477,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                                     ) : null}
                                     {minimize ? (
                                         <button type="button" aria-label={t("container.minimize")} onClick={onMinimize} data-testid="header-minimize">
-                                            <Minus size={20} />
+                                            <CircleMinus size={18} />
                                         </button>
                                     ) : null}
                                 </Blocked>
