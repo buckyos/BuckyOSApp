@@ -8,14 +8,14 @@ import { Menu } from "../../components/ui/Menu";
 import { Empty, Notice } from "../../components/ui/States";
 import { AppGridSkeleton, AppTile } from "../../features/apps/AppTile";
 import { findApp, type AppEntry } from "../../features/apps/catalog";
-import { launcherEntries, useCatalog } from "../../features/apps/useCatalog";
+import { launcherEntries, runningApps, useCatalog } from "../../features/apps/useCatalog";
 import { clientRuntime } from "../../features/content/clientRuntime";
 import { useRuntime } from "../../features/content/useRuntime";
-import { addShortcut, removeShortcut, shortcutEntries } from "../../features/home/shortcuts";
+import { addShortcut, removeShortcut, shortcutEntries, shortcutId } from "../../features/home/shortcuts";
 import { useShortcuts } from "../../features/home/useShortcuts";
 import { SessionNotice } from "../../features/zone/SessionNotice";
 import { useZones } from "../../features/zone/ZoneContext";
-import { zoneTitle, type ZoneView } from "../../features/zone/types";
+import { zoneIdentityKey, zoneTitle, type ZoneView } from "../../features/zone/types";
 import { useI18n } from "../../i18n";
 
 const Apps: React.FC = () => {
@@ -36,7 +36,7 @@ const Apps: React.FC = () => {
             </div>
         );
     }
-    return <ZoneApps key={current.did} zone={current} />;
+    return <ZoneApps key={zoneIdentityKey(current)} zone={current} />;
 };
 
 /** Every app of the Zone for its user. */
@@ -48,7 +48,8 @@ const ZoneApps: React.FC<{ zone: ZoneView }> = ({ zone }) => {
     const { views } = useRuntime();
     const [menu, setMenu] = React.useState<{ x: number; y: number; entry: AppEntry } | null>(null);
     const entries = catalog ? launcherEntries(catalog, contentLocale, search) : [];
-    const running = new Set(views.filter((view) => view.zone === zone.did).map((view) => view.appInstance));
+    const { zones } = useZones();
+    const running = runningApps(zone.did, zones, views);
     const userId = zone.session.identity?.user_id;
     const onHome = new Set(
         catalog && shortcuts ? shortcutEntries(catalog, shortcuts, (list, id) => findApp(list, id, userId)).map((entry) => entry.instance) : []
@@ -121,7 +122,7 @@ const ZoneApps: React.FC<{ zone: ZoneView }> = ({ zone }) => {
                                     label: t("apps.remove_home"),
                                     disabled: !editable,
                                     onSelect: () => {
-                                        const id = shortcuts?.find((candidate) => candidate === menu.entry.instance || candidate === menu.entry.id);
+                                        const id = shortcuts?.find((candidate) => candidate === menu.entry.instance || candidate === shortcutId(menu.entry));
                                         if (shortcuts && id) change(removeShortcut(shortcuts, id));
                                     },
                                 }
@@ -130,7 +131,7 @@ const ZoneApps: React.FC<{ zone: ZoneView }> = ({ zone }) => {
                                     label: t("apps.add_home"),
                                     disabled: !editable,
                                     onSelect: () => {
-                                        if (shortcuts) change(addShortcut(shortcuts, menu.entry.id));
+                                        if (shortcuts) change(addShortcut(shortcuts, shortcutId(menu.entry)));
                                     },
                                 },
                         ]

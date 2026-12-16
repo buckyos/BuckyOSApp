@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AppCatalog, AppEntry } from "./catalog";
+import { buildCatalog, type AppCatalog, type AppEntry } from "./catalog";
 
 vi.mock("../content/clientRuntime", () => ({ clientRuntime: { open: {} } }));
-const { launcherEntries } = await import("./useCatalog");
+const { launcherEntries, runningApps } = await import("./useCatalog");
 
 const entry = (id: string, names: Record<string, string>, launcher = true): AppEntry => ({
     id,
@@ -35,4 +35,20 @@ describe("the launcher", () => {
         expect(launcherEntries(catalog, "en", "prev")).toEqual([]);
         expect(launcherEntries(catalog, "en", "nothing")).toEqual([]);
     });
+});
+
+it("searches the names of workspaces without merging identical titles", () => {
+    const apps = buildCatalog({ did: "did:bns:a", host: "a.example" }, [], null, { formFactor: "desktop", isAdmin: false }, 0, {
+        local: [{ workspace_id: "ws_2612a0b3", title: "团队旅行" }, { workspace_id: "ws_2612k8r2", title: "团队旅行" }],
+    });
+    expect(launcherEntries(apps, "zh", "旅行").map((app) => app.id)).toEqual(["aiws-2612a0b3", "aiws-2612k8r2"]);
+});
+
+it("marks the matching Zone on a joined workspace without lighting up an identically numbered local one", () => {
+    const zones = [{ did: "me", host: "me.example" }, { did: "other", host: "other.example" }];
+    const running = runningApps("me", zones, [
+        { zone: "other", appInstance: "aiws-2612a0b3" }, { zone: "me", appInstance: "aiws-2612k8r2" },
+        { zone: "other", appInstance: "files" }, { zone: "me", appInstance: "notes@me" },
+    ]);
+    expect([...running]).toEqual(["aiws-2612a0b3.other.example", "aiws-2612k8r2", "notes@me"]);
 });

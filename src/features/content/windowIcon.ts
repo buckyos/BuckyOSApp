@@ -16,6 +16,9 @@ export interface WindowIconSource {
     zone: string;
     /** An absolute https address or a data URL; null when the app has none. */
     icon: string | null;
+    fallbackIcon?: string | null;
+    scope?: string;
+    color?: string;
     name: string;
     /** What the color is taken from. */
     id: string;
@@ -38,7 +41,7 @@ function decode(src: string): Promise<HTMLImageElement | null> {
 
 async function picture(source: WindowIconSource): Promise<HTMLImageElement | null> {
     if (!source.icon) return null;
-    const data = directImage(source.icon) ?? (await loadZoneImage(source.zone, source.icon));
+    const data = directImage(source.icon) ?? (await loadZoneImage(source.zone, source.icon, source.scope));
     return data ? decode(data) : null;
 }
 
@@ -66,7 +69,7 @@ function drawCover(context: CanvasRenderingContext2D, image: HTMLImageElement, s
 function drawLetter(context: CanvasRenderingContext2D, source: WindowIconSource, size: number) {
     context.fillStyle = FALLBACK_TONE;
     // A color the canvas does not read leaves the one before.
-    context.fillStyle = cssValue(toneOf(source.id || source.name));
+    context.fillStyle = source.color ?? cssValue(toneOf(source.id || source.name));
     context.fill();
     const family = cssValue("var(--cp-font-sans)") || "system-ui, sans-serif";
     context.font = `600 ${Math.round(size * 0.42)}px ${family}`;
@@ -99,7 +102,8 @@ function draw(source: WindowIconSource, image: HTMLImageElement | null, size: nu
 
 /** The icon as base64 PNG; null when the page cannot draw. */
 export async function renderWindowIcon(source: WindowIconSource, size = WINDOW_ICON_SIZE): Promise<string | null> {
-    const image = await picture(source).catch(() => null);
+    let image = await picture(source).catch(() => null);
+    if (!image && source.fallbackIcon) image = await picture({ ...source, icon: source.fallbackIcon }).catch(() => null);
     if (image) {
         try {
             return draw(source, image, size);

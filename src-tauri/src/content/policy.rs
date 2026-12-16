@@ -27,12 +27,11 @@ pub struct ViewPlace<'a> {
 }
 
 impl ViewPlace<'_> {
-    /// The view may be on that host without becoming another app's: its own host, and the AI
-    /// Workspace list and the workspaces.
     fn is_own(&self, host: &str) -> bool {
-        if host.eq_ignore_ascii_case(self.page_host) {
-            return true;
-        }
+        host.eq_ignore_ascii_case(self.page_host) || (cfg!(mobile) && self.is_workspace_navigation(host))
+    }
+
+    fn is_workspace_navigation(&self, host: &str) -> bool {
         match (classify_host(self.page_host, self.zone_host), classify_host(host, self.zone_host)) {
             (Some(from), Some(to)) => is_aiworkspace_pair(&from, &to),
             _ => false,
@@ -41,9 +40,13 @@ impl ViewPlace<'_> {
 }
 
 fn is_aiworkspace_pair(from: &ZoneHostKind, to: &ZoneHostKind) -> bool {
-    let workspace = |kind: &ZoneHostKind| matches!(kind, ZoneHostKind::Sub(label) if label.to_ascii_lowercase().starts_with("aiws-"));
+    let workspace = |kind: &ZoneHostKind| matches!(kind, ZoneHostKind::Sub(label) if is_workspace_host(label));
     (workspace(from) && (workspace(to) || matches!(to, ZoneHostKind::Root)))
         || (matches!(from, ZoneHostKind::Root) && workspace(to))
+}
+
+fn is_workspace_host(host: &str) -> bool {
+    host.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("aiws-"))
 }
 
 /// `main_frame` is `None` where the platform does not tell frames apart.
@@ -66,6 +69,9 @@ pub fn decide(place: &ViewPlace, url: &Url, main_frame: Option<bool>, is_listed_
     if main_frame == Some(false) {
         return Navigation::Allow;
     }
+    // Without a frame indicator, intercept workspace links before a new document can
+    // replace the list or the workspace being edited, including links to other Zones.
+    let workspace_link = cfg!(desktop) && is_workspace_host(host);
     if let Some(kind) = classify_host(host, place.zone_host) {
         if url.scheme() != "https" {
             return Navigation::Block;
@@ -74,7 +80,9 @@ pub fn decide(place: &ViewPlace, url: &Url, main_frame: Option<bool>, is_listed_
             // A page names the address; it can only be signed in to itself.
             return Navigation::SignIn(target.filter(|target| target.host_str().is_some_and(|host| place.is_own(host))));
         }
-        if main_frame.is_none() {
+        let workspace_list = cfg!(desktop) && matches!(kind, ZoneHostKind::Root)
+            && place.is_workspace_navigation(host) && url.path().trim_end_matches('/') == "/workspace";
+        if main_frame.is_none() && !workspace_link && !workspace_list {
             return Navigation::Allow;
         }
         if url.path() == "/sso_callback" {
@@ -86,8 +94,11 @@ pub fn decide(place: &ViewPlace, url: &Url, main_frame: Option<bool>, is_listed_
         }
         return Navigation::OpenApp;
     }
-    if main_frame.is_none() {
+    if main_frame.is_none() && !workspace_link {
         return Navigation::Allow;
+    }
+    if workspace_link && (url.scheme() != "https" || url.path() == "/sso_callback") {
+        return Navigation::Block;
     }
     if url.scheme() == "https" && is_listed_zone(host) {
         return Navigation::OpenApp;
@@ -106,6 +117,7 @@ pub fn decide_new_window(place: &ViewPlace, url: &Url, is_listed_zone: impl Fn(&
     };
     match url.scheme() {
         "buckyos" => Navigation::DeepLink,
+        "https" | "http" if is_workspace_host(host) && (url.scheme() != "https" || url.path() == "/sso_callback") => Navigation::Block,
         "https" if classify_host(host, place.zone_host).is_some() || is_listed_zone(host) => Navigation::OpenApp,
         "https" | "http" => Navigation::External,
         _ => Navigation::Block,
@@ -139,11 +151,31 @@ mod tests {
     }
 
     #[test]
-    fn workspaces_and_their_list_are_one_app() {
-        assert_eq!(go("bob.example", "https://aiws-1.bob.example/", Some(true)), Navigation::Allow);
-        assert_eq!(go("aiws-1.bob.example", "https://bob.example/workspace", Some(true)), Navigation::Allow);
-        assert_eq!(go("aiws-1.bob.example", "https://aiws-2.bob.example/", Some(true)), Navigation::Allow);
-        assert_eq!(go("aiws-1.bob.example", "https://notes.bob.example/", Some(true)), Navigation::OpenApp);
+    fn workspace_navigation_respects_the_container() {
+        let a = "aiws-2612a0b3.bob.example";
+        let b = "https://aiws-2612k8r2.bob.example/trip?id=canvas";
+        let cross = if cfg!(desktop) { Navigation::OpenApp } else { Navigation::Allow };
+        for frame in [Some(true), None] {
+            assert_eq!(go("bob.example", b, frame), cross);
+            assert_eq!(go(a, "https://bob.example/workspace", frame), cross);
+            assert_eq!(go(a, b, frame), cross);
+            assert_eq!(go(a, "https://aiws-2612a0b3.bob.example/trip?id=other", frame), Navigation::Allow);
+        }
+        assert_eq!(go(a, b, Some(false)), Navigation::Allow);
+        assert_eq!(go(a, "https://notes.bob.example/", Some(true)), Navigation::OpenApp);
+        assert_eq!(go(a, "https://aiws-2612k8r2.bob.example/sso_callback?n=1", Some(true)), Navigation::Block);
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn workspace_links_to_other_zones_leave_the_original_document_intact() {
+        let a = "aiws-2612a0b3.bob.example";
+        for frame in [Some(true), None] {
+            assert_eq!(go(a, "https://aiws-2612a0b3.carol.example/trip", frame), Navigation::OpenApp);
+            assert_eq!(go(a, "https://aiws-2612a0b3.away.example/", frame), Navigation::External);
+            assert_eq!(go(a, "https://aiws-2612a0b3.away.example/sso_callback?nonce=1", frame), Navigation::Block);
+            assert_eq!(go("notes.bob.example", "https://aiws-2612a0b3.bob.example/", frame), Navigation::OpenApp);
+        }
     }
 
     #[test]
@@ -165,8 +197,10 @@ mod tests {
         };
         assert_eq!(sign_in("notes.bob.example", "bob.example"), Navigation::SignIn(None));
         assert_eq!(sign_in("notes.bob.example", "files.bob.example"), Navigation::SignIn(None));
-        let workspace = Url::parse("https://aiws-1.bob.example/").unwrap();
-        assert_eq!(sign_in("bob.example", "aiws-1.bob.example"), Navigation::SignIn(Some(workspace)));
+        let host = "aiws-2612a0b3.bob.example";
+        let workspace = Url::parse(&format!("https://{host}/")).unwrap();
+        assert_eq!(sign_in(host, host), Navigation::SignIn(Some(workspace.clone())));
+        assert_eq!(sign_in("bob.example", host), Navigation::SignIn(cfg!(mobile).then_some(workspace)));
     }
 
     #[test]
@@ -194,11 +228,15 @@ mod tests {
             decide_new_window(
                 &ViewPlace { zone_host: "bob.example", page_host: "notes.bob.example", arriving: None },
                 &Url::parse(url).unwrap(),
-                |host| host == "carol.example",
+                |host| host == "carol.example" || host.ends_with(".carol.example"),
             )
         };
         assert_eq!(go("https://bob.example/?open-app=files"), Navigation::OpenApp);
         assert_eq!(go("https://carol.example/messagehub"), Navigation::OpenApp);
+        assert_eq!(go("https://aiws-2612a0b3.bob.example/trip"), Navigation::OpenApp);
+        assert_eq!(go("https://aiws-2612a0b3.carol.example/trip"), Navigation::OpenApp);
+        assert_eq!(go("https://aiws-2612a0b3.away.example/trip"), Navigation::External);
+        assert_eq!(go("https://aiws-2612a0b3.away.example/sso_callback?n=1"), Navigation::Block);
         assert_eq!(go("https://example.org/"), Navigation::External);
         assert_eq!(go("about:blank"), Navigation::Block);
         assert_eq!(go("blob:https://notes.bob.example/1"), Navigation::Block);

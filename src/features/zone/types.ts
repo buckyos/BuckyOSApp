@@ -83,3 +83,8 @@ export interface OwnerZone {
 export function zoneTitle(zone: Pick<ZoneView, "name" | "host">): string {
     return zone.name?.trim() || zone.host;
 }
+
+export function zoneIdentityKey(zone: ZoneView): string {
+    const identity = zone.session.identity;
+    return `${zone.did}|${zone.host}|${identity?.user_id ?? ""}|${identity?.did ?? ""}`;
+}

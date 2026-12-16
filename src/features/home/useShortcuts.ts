@@ -1,7 +1,7 @@
 import React from "react";
 import { zoneChannel } from "../zone/channel";
 import { createRetry } from "../zone/retry";
-import type { ZoneView } from "../zone/types";
+import { zoneIdentityKey, type ZoneView } from "../zone/types";
 import { DEFAULT_SHORTCUTS, loadShortcuts, saveShortcuts } from "./shortcuts";
 
 interface Known {
@@ -25,8 +25,7 @@ export interface ShortcutsState {
 
 /** The Home shortcuts of the account in one Zone. A change shows at once and is stored behind it. */
 export function useShortcuts(zone: ZoneView): ShortcutsState {
-    const userId = zone.session.identity?.user_id ?? "";
-    const key = `${zone.did}|${userId}`;
+    const key = zoneIdentityKey(zone);
     const ready = zone.session.state === "signed_in";
     const [, changed] = React.useReducer((count: number) => count + 1, 0);
     const target = React.useRef({ did: zone.did, host: zone.host });

@@ -23,8 +23,8 @@ const loaded = new Map<string, string | null>();
 const MAX_KEPT = 300;
 
 /** An image the client's own session fetches, as a data URL. Kept for as long as the window lives. */
-export function loadZoneImage(zone: string, url: string): Promise<string | null> {
-    const key = `${zone}|${url}`;
+export function loadZoneImage(zone: string, url: string, scope = ""): Promise<string | null> {
+    const key = `${zone}|${scope}|${url}`;
     let load = loads.get(key);
     if (!load) {
         if (loads.size >= MAX_KEPT) {
@@ -36,7 +36,8 @@ export function loadZoneImage(zone: string, url: string): Promise<string | null>
         }
         load = zoneImage(zone, url)
             .then((image) => {
-                loaded.set(key, image);
+                if (image || !scope) loaded.set(key, image);
+                else loads.delete(key);
                 return image;
             })
             .catch((error) => {
@@ -51,20 +52,20 @@ export function loadZoneImage(zone: string, url: string): Promise<string | null>
 }
 
 /** The picture behind a Zone's image reference; null until it is there, and when there is none. */
-export function useZoneImage(zone: string | null | undefined, host: string | undefined, url: string | null | undefined): string | null {
+export function useZoneImage(zone: string | null | undefined, host: string | undefined, url: string | null | undefined, scope = ""): string | null {
     const direct = directImage(url);
     const absolute = direct || !host ? null : absoluteImage(url, host);
-    const key = zone && absolute ? `${zone}|${absolute}` : "";
+    const key = zone && absolute ? `${zone}|${scope}|${absolute}` : "";
     const [, changed] = React.useReducer((count: number) => count + 1, 0);
     React.useEffect(() => {
         if (!zone || !absolute || loaded.has(key)) return;
         let stopped = false;
-        void loadZoneImage(zone, absolute).then(() => {
+        void loadZoneImage(zone, absolute, scope).then(() => {
             if (!stopped) changed();
         });
         return () => {
             stopped = true;
         };
-    }, [zone, absolute, key]);
+    }, [zone, absolute, key, scope]);
     return direct ?? (key ? loaded.get(key) ?? null : null);
 }
