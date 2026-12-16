@@ -16,9 +16,10 @@ import {
 import { notificationTarget } from "@buckyos-desktop/activity/notifies.ts";
 import { msgCenterOf } from "@buckyos-desktop/channel.ts";
 import { activityPath, notifyPath, type ActivityEntry } from "@buckyos-desktop/activity/model.ts";
-import { appName, appOfUrl, findApp, pagePath, pageUrl, readCatalog, type AppCatalog, type AppEntry } from "../apps/catalog";
+import { workspaceTarget } from "@buckyos-desktop/workspaceApps.ts";
+import { appName, appOfUrl, findApp, pagePath, pageUrl, readCatalog, type AppCatalog, type AppEntry, type WorkspaceLoads } from "../apps/catalog";
 import { zoneChannel, zoneClients } from "../zone/channel";
-import { zoneTitle, type ZoneView } from "../zone/types";
+import { zoneIdentityKey, zoneTitle, type ZoneView } from "../zone/types";
 import type { Alert } from "../notify/types";
 import { readLink } from "./openUrl";
 import { OpenError, type OpenViewRequest, type ViewInfo } from "./types";
@@ -54,10 +55,12 @@ export interface OpenServiceOptions {
     /** A window was made for the app (desktop: it gets the app's icon). */
     opened?: (view: ViewInfo, zone: ZoneView, entry: AppEntry) => void;
     readCatalog?: typeof readCatalog;
+    openExternal?: (url: string) => Promise<void>;
 }
 
 export class OpenService {
-    private catalogs = new Map<string, { catalog?: AppCatalog; loading?: Promise<AppCatalog> }>();
+    private catalogs = new Map<string, { catalog?: AppCatalog; loading?: Promise<AppCatalog>; workspaces?: WorkspaceLoads }>();
+    private openingWorkspaces = new Map<string, Promise<ViewInfo>>();
     private listeners = new Set<() => void>();
 
     constructor(private options: OpenServiceOptions) {}
@@ -81,7 +84,21 @@ export class OpenService {
     }
 
     private catalogKey(zone: ZoneView): string {
-        return `${zone.did}|${zone.host}|${zone.session.identity?.user_id ?? ""}|${this.options.formFactor}`;
+        return `${this.options.account()}|${zoneIdentityKey(zone)}|${this.options.formFactor}`;
+    }
+
+    private checkOwner(zone: ZoneView, key: string) {
+        const current = this.zone(zone.did);
+        if (current.signed_out || this.catalogKey(current) !== key) throw new OpenError("not_owner", zone.did);
+    }
+
+    syncCatalogs() {
+        const keys = new Set(this.options.zones().filter((zone) => !zone.signed_out).map((zone) => this.catalogKey(zone)));
+        const before = this.catalogs.size;
+        for (const key of this.catalogs.keys()) {
+            if (!keys.has(key)) this.catalogs.delete(key);
+        }
+        if (before !== this.catalogs.size) this.listeners.forEach((listener) => listener());
     }
 
     async catalog(zone: ZoneView, maxAge = CATALOG_FRESH_MS): Promise<AppCatalog> {
@@ -89,12 +106,25 @@ export class OpenService {
         const entry = this.catalogs.get(key) ?? {};
         this.catalogs.set(key, entry);
         if (entry.catalog && Date.now() - entry.catalog.readAt < maxAge) return entry.catalog;
-        entry.loading ??= (this.options.readCatalog ?? readCatalog)(zone, zoneChannel(zone), {
+        if (entry.loading) return entry.loading;
+        let workspaces: WorkspaceLoads | undefined;
+        entry.loading = (this.options.readCatalog ?? readCatalog)(zone, zoneChannel(zone), {
             formFactor: this.options.formFactor,
             isAdmin: zone.session.identity?.user_type === "admin" || zone.session.identity?.user_type === "root",
-        })
+        }, (loads) => { workspaces = loads; })
             .then((catalog) => {
+                if (this.catalogs.get(key) !== entry) throw new OpenError("not_owner", zone.did);
                 entry.catalog = catalog;
+                entry.workspaces = workspaces;
+                if (workspaces) {
+                    const update = () => {
+                        if (!workspaces || this.catalogs.get(key) !== entry || entry.workspaces !== workspaces) return;
+                        entry.catalog = workspaces.snapshot();
+                        this.listeners.forEach((listener) => listener());
+                    };
+                    void workspaces.local.then(update);
+                    void workspaces.joined.then(update);
+                }
                 this.listeners.forEach((listener) => listener());
                 return catalog;
             })
@@ -105,14 +135,26 @@ export class OpenService {
     }
 
     /** A catalog that knows `app`, read again once when the cached one does not. */
-    private async lookup(zone: ZoneView, find: (catalog: AppCatalog) => AppEntry | undefined): Promise<AppEntry> {
+    private async lookup(zone: ZoneView, find: (catalog: AppCatalog) => AppEntry | undefined, app?: string): Promise<AppEntry> {
+        const key = this.catalogKey(zone);
+        const target = app && workspaceTarget(app);
+        const read = async (maxAge?: number) => {
+            const catalog = await this.catalog(zone, maxAge);
+            const entry = this.catalogs.get(key);
+            if (app && catalog.reservedWorkspaceIds?.has(app)) throw new OpenError("app_not_found", zone.did);
+            if (target && entry?.workspaces) await (target.zoneHost ? entry.workspaces.joined : entry.workspaces.local);
+            if (!entry || this.catalogs.get(key) !== entry) throw new OpenError("not_owner", zone.did);
+            this.checkOwner(zone, key);
+            return entry.catalog ?? catalog;
+        };
         let catalog: AppCatalog;
         try {
-            catalog = await this.catalog(zone);
+            catalog = await read();
             const found = find(catalog);
             if (found) return found;
-            catalog = await this.catalog(zone, 0);
+            catalog = await read(0);
         } catch (error) {
+            if (error instanceof OpenError) throw error;
             console.warn("[Open] reading the apps failed", zone.host, error);
             throw new OpenError(zone.session.state === "need_password" ? "need_login" : "unreachable", zone.did);
         }
@@ -121,18 +163,47 @@ export class OpenService {
         return found;
     }
 
-    async open(request: OpenAppRequest): Promise<ViewInfo> {
+    async open(request: OpenAppRequest): Promise<ViewInfo | null> {
         const zone = this.zone(request.zone);
-        const entry = await this.lookup(zone, (catalog) => findApp(catalog, request.app, zone.session.identity?.user_id)).catch((error) => {
+        const owner = this.catalogKey(zone);
+        const entry = await this.lookup(zone, (catalog) => findApp(catalog, request.app, zone.session.identity?.user_id), request.app).catch((error) => {
             throw error instanceof OpenError ? new OpenError(error.reason, zone.did, request.app) : error;
         });
-        return this.openEntry(zone, entry, request);
+        if (entry.workspace?.zoneHost) {
+            this.checkOwner(zone, owner);
+            const address = pageUrl(entry);
+            if (this.options.zones().some((other) => other.host === entry.workspace?.zoneHost)) return this.openLink(address);
+            if (!this.options.openExternal) throw new OpenError("unsupported", zone.did);
+            await this.options.openExternal(address);
+            return null;
+        }
+        return this.openEntry(zone, entry, request, owner);
     }
 
-    /** `entry.host` may differ from the catalog's (a workspace's own origin). */
-    private async openEntry(zone: ZoneView, entry: AppEntry, request: OpenAppRequest): Promise<ViewInfo> {
+    /** Wait for a workspace's first window before deciding whether a second request needs to navigate it. */
+    private openEntry(zone: ZoneView, entry: AppEntry, request: OpenAppRequest, owner = this.catalogKey(zone)): Promise<ViewInfo> {
+        if (!entry.workspace) return this.showEntry(zone, entry, request);
+        const key = `${owner}|${entry.instance}`;
+        const previous = this.openingWorkspaces.get(key);
+        const show = () => this.showEntry(zone, entry, request, owner);
+        const pending = previous ? previous.then(show, show) : show();
+        this.openingWorkspaces.set(key, pending);
+        return pending.finally(() => {
+            if (this.openingWorkspaces.get(key) === pending) this.openingWorkspaces.delete(key);
+        });
+    }
+
+    private async showEntry(zone: ZoneView, entry: AppEntry, request: OpenAppRequest, owner?: string): Promise<ViewInfo> {
+        if (owner) this.checkOwner(zone, owner);
         if (this.options.enterZone && !(await this.options.enterZone(zone.did))) throw new OpenError("canceled", zone.did, entry.id);
-        const windows: OpenAppWindow[] = (await this.options.views()).map((view) => ({
+        const views = await this.options.views();
+        if (owner) {
+            this.checkOwner(zone, owner);
+            if (views.some((view) => view.zone === zone.did && view.appInstance === entry.instance && view.account !== this.options.account())) {
+                throw new OpenError("not_owner", zone.did);
+            }
+        }
+        const windows: OpenAppWindow[] = views.map((view) => ({
             id: view.id,
             zone: view.zone,
             appInstance: view.appInstance,
@@ -141,8 +212,15 @@ export class OpenService {
             lastActive: view.lastActive,
         }));
         const decision = resolveOpenApp(request, entry.instance, entry.window, windows);
+        if (entry.workspace && new URL(pageUrl(entry, request.path)).pathname === "/sso_callback") throw new OpenError("unsupported", zone.did);
         if (decision.action === "focus") {
-            return this.options.focusView(decision.windowId, decision.navigate ? pageUrl(entry, decision.navigate) : undefined);
+            let navigate = decision.navigate ? pageUrl(entry, decision.navigate) : undefined;
+            if (entry.workspace && navigate) {
+                const url = new URL(navigate);
+                url.searchParams.delete("lang");
+                if (!url.search && !url.hash && url.pathname.split("/").filter(Boolean).length <= 1) navigate = undefined;
+            }
+            return this.options.focusView(decision.windowId, navigate);
         }
         const several = this.options.zones().length > 1;
         const view = await this.options.openView({
@@ -179,7 +257,7 @@ export class OpenService {
         return this.openEntry(zone, entry, { zone: zone.did, app: HOME_APP });
     }
 
-    async openLink(link: string): Promise<ViewInfo> {
+    async openLink(link: string): Promise<ViewInfo | null> {
         const zones = this.options.zones();
         let meaning = readLink(link, zones);
         if (meaning.kind === "choose-zone") {
@@ -207,13 +285,14 @@ export class OpenService {
             }
             case "page": {
                 const zone = this.zone(meaning.zone);
+                const owner = this.catalogKey(zone);
                 let path = "/";
                 const entry = await this.lookup(zone, (catalog) => {
                     const found = appOfUrl(catalog, meaning.url);
                     if (found) path = found.path;
                     return found?.entry;
                 });
-                return this.openEntry(zone, entry, { zone: zone.did, app: entry.id, path });
+                return this.openEntry(zone, entry, { zone: zone.did, app: entry.id, path }, owner);
             }
             case "unknown-zone":
                 throw new OpenError("zone_not_found");
@@ -223,7 +302,7 @@ export class OpenService {
     }
 
     /** A page of a Zone by address or by path on its root. */
-    private openPage(zone: ZoneView, link: string): Promise<ViewInfo> {
+    private openPage(zone: ZoneView, link: string): Promise<ViewInfo | null> {
         const url = new URL(link, `https://${zone.host}/`);
         const host = url.hostname.toLowerCase();
         const own = url.protocol === "https:" && (host === zone.host || host.endsWith(`.${zone.host}`));
@@ -231,7 +310,7 @@ export class OpenService {
         return this.openLink(url.href);
     }
 
-    openActivity(zone: ZoneView, entry: ActivityEntry): Promise<ViewInfo> {
+    openActivity(zone: ZoneView, entry: ActivityEntry): Promise<ViewInfo | null> {
         if (this.zone(zone.did).session.identity?.did !== zone.session.identity?.did) return Promise.reject(new OpenError("not_owner", zone.did));
         if (entry.kind === "notify") return this.openNotification(zone, entry.item.notifyId);
         return this.openPage(zone, activityPath(entry));
@@ -260,7 +339,7 @@ export class OpenService {
         }
     }
 
-    private async openNotification(zone: ZoneView, id: string): Promise<ViewInfo> {
+    private async openNotification(zone: ZoneView, id: string): Promise<ViewInfo | null> {
         const identity = zone.session.identity;
         if (!identity) throw new OpenError("need_login", zone.did);
         const account = this.options.account();
@@ -289,7 +368,7 @@ export class OpenService {
             contentDescriptor(source, hints),
             "open",
             {},
-            catalog.entries.map((entry) => entry.instance)
+            catalog.entries.filter((entry) => !entry.workspace).map((entry) => entry.instance)
         );
         return { plans, catalog };
     }
@@ -323,7 +402,7 @@ export class OpenService {
             plan = candidates.find((candidate) => candidate.handlerKey === key) ?? plan;
         }
         const entry = plan?.appInstanceId ? findApp(catalog, plan.appInstanceId) : undefined;
-        if (!plan || plan.binding.entry.type !== "web" || !entry) return preview();
+        if (!plan || plan.binding.entry.type !== "web" || !entry || entry.workspace) return preview();
         const open: OpenRequest = {
             ...request,
             requestId: crypto.randomUUID(),

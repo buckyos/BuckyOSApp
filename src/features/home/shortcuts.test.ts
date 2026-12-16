@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addShortcut, loadShortcuts, moveShortcut, nearestIndex, pinnedFirst, readShortcuts, removeShortcut, saveShortcuts, shortcutEntries } from "./shortcuts";
-import { findApp, type AppCatalog, type AppEntry } from "../apps/catalog";
+import { addShortcut, loadShortcuts, moveShortcut, nearestIndex, pinnedFirst, readShortcuts, removeShortcut, saveShortcuts, shortcutEntries, shortcutId } from "./shortcuts";
+import { buildCatalog, findApp, type AppCatalog, type AppEntry } from "../apps/catalog";
 import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
 
 const entry = (id: string, instance = id): AppEntry => ({
@@ -72,4 +72,27 @@ describe("Home shortcuts", () => {
             { action: "state.set", session_id: "default", state_key: "client_home", json_path: "shortcuts", value: ["files", "notes"] },
         ]);
     });
+});
+
+it("pins each workspace by id, preserves references through rename and removes only the chosen shortcut", () => {
+    const list = (title: string) => buildCatalog({ did: "did:bns:a", host: "a.example" }, [], null, { formFactor: "desktop", isAdmin: false }, 0, {
+        local: [{ workspace_id: "ws_2612a0b3", title }, { workspace_id: "ws_2612k8r2", title: "Trip" }],
+        joined: [{ workspace_id: "ws_2612a0b3", title, zone_host: "b.example" }],
+    });
+    const ids = list("Trip").entries.filter((app) => app.workspace).map((app) => app.id);
+    const saved = [...ids, ids[0]].reduce<string[]>(addShortcut, ["aiworkspace"]);
+    expect(saved).toEqual(["aiworkspace", "aiws-2612a0b3", "aiws-2612k8r2", "aiws-2612a0b3.b.example"]);
+    const renamed = list("Map");
+    expect(shortcutEntries(renamed, saved, findApp)[1].name).toContain("Map");
+    expect(shortcutEntries(renamed, removeShortcut(saved, ids[0]), findApp).map((app) => app.id))
+        .toEqual(["aiworkspace", "aiws-2612k8r2", "aiws-2612a0b3.b.example"]);
+    expect(findApp(renamed, ids[0])).toBeDefined();
+});
+
+it("does not resolve a stale workspace shortcut to an installed app with the same id", () => {
+    const id = "aiws-2612a0b3";
+    const installed = entry(id, id + "@bob");
+    const conflict = { ...catalog, entries: [installed], reservedWorkspaceIds: new Set([id]) };
+    expect(shortcutEntries(conflict, [id], findApp)).toEqual([]);
+    expect(shortcutEntries(conflict, [shortcutId(installed)], findApp)).toEqual([installed]);
 });

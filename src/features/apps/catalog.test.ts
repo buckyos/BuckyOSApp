@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
 import type { AppSummary } from "@buckyos-desktop/controlPanel/apps.ts";
-import { appName, appOfUrl, buildCatalog, findApp, pagePath, pageUrl } from "./catalog";
+import { appName, appOfUrl, buildCatalog, findApp, pagePath, pageUrl, readCatalog } from "./catalog";
 
 const zone = { did: "did:bns:bob", host: "bob.example" };
 const summary = (patch: Partial<Record<keyof AppSummary, unknown>>) =>
@@ -119,5 +120,87 @@ describe("the app catalog of a Zone", () => {
         const listed = buildCatalog(zone, [], { version: 1, apps: [{ id: "settings", names: { en: "Settings", "zh-CN": "设置", "zh-TW": "設定" }, path: "/app/settings" }] }, viewer);
         expect(appName(findApp(listed, "settings")!, "zh")).toBe("设置");
         expect(appName(findApp(listed, "settings")!, "zh-TW")).toBe("設定");
+    });
+});
+
+describe("AI Workspace directory", () => {
+    const aiws = { apps: [{ id: "aiworkspace", path: "/workspace", icon: "/system-apps/aiworkspace.svg", window: { instance: "multi", width: 1100 } }] };
+    const first = { workspace_id: "ws_2612a0b3", title: "Trip", cover: { workspace_id: "ws_2612a0b3", object_id: "sha256:abc", media_type: "image/jpeg" } };
+    const shared = { workspace_id: "ws_2612k8r2", title: "Trip", owner_principal: "alice" };
+
+    it("lists visible local and joined workspaces separately without opening sessions", async () => {
+        const calls: unknown[] = [];
+        const channel: ZoneChannel = {
+            fetch: async () => Response.json(aiws),
+            rpc: async <T,>(service: string, method: string, params?: Record<string, unknown>) => {
+                calls.push([service, method, params]);
+                if (method === "apps.list") return { apps: [] } as T;
+                if (params?.joined_zones) return {
+                    ok: true, joined: [
+                        { ...first, zone_host: "Carol.Example.", cover_preview: "data:image/png;base64,AA==" },
+                        { ...first, zone_host: zone.host }, { ...first, zone_host: "carol.example/user" },
+                    ], unavailable_zones: 2,
+                } as T;
+                return { ok: true, workspaces: [first, shared, first, { ...shared, workspace_id: "ws_2613xxxx" }] } as T;
+            },
+        };
+        const catalog = await readCatalog(zone, channel, viewer);
+        expect(calls).toEqual([
+            ["control-panel", "apps.list", {}],
+            ["aiworkspace", "ws.list", {}],
+            ["aiworkspace", "ws.list", { joined_zones: true }],
+        ]);
+        expect(catalog.unavailableZones).toBe(2);
+        expect(catalog.entries.map((entry) => entry.id)).toEqual(["aiworkspace", "aiws-2612a0b3", "aiws-2612k8r2", "aiws-2612a0b3.carol.example"]);
+        const [list, a, b, remote] = catalog.entries;
+        expect(pageUrl(list)).toBe("https://bob.example/workspace");
+        expect(a).toMatchObject({
+            instance: a.id, name: "Trip · aiws-2612a0b3", workspace: { workspaceId: first.workspace_id },
+            window: { instance: "single", width: 1100 }, icon: "https://bob.example/kapi/aiworkspace/repr/ws_2612a0b3/sha256:abc?edge=320",
+        });
+        expect(b.name).not.toBe(a.name);
+        expect(pageUrl(a)).toBe("https://aiws-2612a0b3.bob.example/");
+        expect(pageUrl(remote)).toBe("https://aiws-2612a0b3.carol.example/");
+        expect(remote.workspace?.zoneHost).toBe("carol.example");
+        expect(remote.icon).toBe("data:image/png;base64,AA==");
+        expect(appOfUrl(catalog, new URL(pageUrl(remote)))).toBeUndefined();
+        const path = "/trip/map?id=1&block=x&annotation=a&record=r&occ=123&page=control&p.x=34";
+        expect(appOfUrl(catalog, new URL(pageUrl(a, path)))).toEqual({ entry: a, path });
+    });
+
+    it("keeps unlisted direct links out of the launcher and rejects missing or invalid short labels", () => {
+        const catalog = buildCatalog(zone, [], aiws, viewer);
+        const link = appOfUrl(catalog, new URL("https://aiws-2612a0b3.bob.example/trip/map?id=1"));
+        expect(link).toMatchObject({ entry: { launcher: false, instance: "aiws-2612a0b3" }, path: "/trip/map?id=1" });
+        expect(findApp(catalog, "aiws-2612a0b3")).toBeUndefined();
+        for (const host of ["aiws-2613abcd.bob.example", "aiws-2612a0b3.alias.bob.example", "aiws-2612a0b3.bob.example.evil", "x@aiws-2612a0b3.bob.example"]) {
+            expect(appOfUrl(catalog, new URL(`https://${host}/`))).toBeUndefined();
+        }
+        expect(appOfUrl(catalog, new URL("https://aiws-2612a0b3.bob.example/sso_callback?nonce=abc"))).toBeUndefined();
+    });
+
+    it("does not shadow a system id, an installed app id or instance, even if hidden", () => {
+        const a = "aiws-2612a0b3";
+        for (const catalog of [
+            buildCatalog(zone, [], { apps: [...aiws.apps, { id: a, path: "/test", audience: "admin" }] }, viewer, 0, { local: [first] }),
+            buildCatalog(zone, [summary({ app_id: a })], aiws, viewer, 0, { local: [first] }),
+            buildCatalog(zone, [summary({ app_instance_id: a })], aiws, viewer, 0, { local: [first] }),
+            buildCatalog(zone, [summary({ web_hosts: [a] })], aiws, viewer, 0, { local: [first] }),
+        ]) {
+            expect(catalog.entries.some((entry) => entry.workspace)).toBe(false);
+            expect(appOfUrl(catalog, new URL(`https://${a}.bob.example/`))).toBeUndefined();
+        }
+    });
+
+    it("keeps regular apps on business or transport failure", async () => {
+        const channel: ZoneChannel = {
+            fetch: async () => Response.json(aiws),
+            rpc: async <T,>(_service: string, method: string, params?: Record<string, unknown>) => {
+                if (method === "apps.list") return { apps: [summary({})] } as T;
+                if (params?.joined_zones) throw Error("offline");
+                return { ok: false, workspaces: [first] } as T;
+            },
+        };
+        expect((await readCatalog(zone, channel, viewer)).entries.map((entry) => entry.id)).toEqual(["aiworkspace", "notes.example"]);
     });
 });

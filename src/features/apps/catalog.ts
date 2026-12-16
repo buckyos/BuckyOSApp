@@ -1,9 +1,17 @@
-// The apps of one Zone for its signed-in user: what is installed (`apps.list`) plus the Zone's own
-// system apps (`/system-apps.json`).
 import { readAppWindowDeclaration, type AppWindowDeclaration } from "buckyos";
 import { listApps, type AppSummary } from "@buckyos-desktop/controlPanel/apps.ts";
 import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
 import { pickLocalized } from "@buckyos-desktop/presentation/model.ts";
+import {
+    isWorkspaceAppId,
+    normalizeZoneHost,
+    workspaceApps,
+    workspaceCoverPreview,
+    workspaceIdFromAppId,
+    type WorkspaceApp,
+    type WorkspaceAppItem,
+    type WorkspaceTarget,
+} from "@buckyos-desktop/workspaceApps.ts";
 
 export interface AppEntry {
     /** `OpenAppRequest.app`. */
@@ -12,8 +20,10 @@ export interface AppEntry {
     instance: string;
     names: Record<string, string>;
     name: string;
-    /** An absolute https address; null when the app has none the client can show. */
     icon: string | null;
+    workspace?: WorkspaceTarget;
+    workspaceColor?: string;
+    fallbackIcon?: string | null;
     /** The page opened without a path. */
     home: string;
     host: string;
@@ -29,6 +39,20 @@ export interface AppCatalog {
     /** Null when the Zone is too old to list its system apps. */
     systemApps: "listed" | "unavailable";
     readAt: number;
+    reservedWorkspaceIds?: ReadonlySet<string>;
+    unavailableZones?: number;
+}
+
+interface WorkspaceDirectory {
+    local?: WorkspaceAppItem[];
+    joined?: WorkspaceAppItem[];
+    unavailableZones?: number;
+}
+
+export interface WorkspaceLoads {
+    local: Promise<void>;
+    joined: Promise<void>;
+    snapshot: () => AppCatalog;
 }
 
 interface SystemAppEntry {
@@ -52,7 +76,7 @@ export interface CatalogViewer {
 const FALLBACK_SYSTEM_APPS: SystemAppEntry[] = [
     { id: "messagehub", names: { en: "Message Hub" }, path: "/messagehub", window: { instance: "single" } },
     { id: "homestation", names: { en: "Home Station" }, path: "/homestation", window: { instance: "single" } },
-    { id: "aiworkspace", names: { en: "AI Workspace" }, path: "/workspace", window: { instance: "multi" } },
+    { id: "aiworkspace", names: { en: "AI Workspace" }, path: "/workspace", window: { instance: "single" } },
     { id: "task-center", names: { en: "Task Center" }, path: "/taskcenter", window: { instance: "single" } },
 ];
 
@@ -111,12 +135,41 @@ function installedEntry(app: AppSummary, zoneHost: string): AppEntry | null {
     };
 }
 
+function workspaceEntry(parent: AppEntry, app: WorkspaceApp): AppEntry {
+    const { id, workspace, item } = app;
+    const cover = item.cover;
+    const preview = workspaceCoverPreview(item);
+    const localCover = !workspace.zoneHost && cover?.workspace_id === workspace.workspaceId
+        && typeof cover.object_id === "string" && /^[a-zA-Z0-9_:-]+$/.test(cover.object_id)
+        ? `https://${parent.host}/kapi/aiworkspace/repr/${workspace.workspaceId}/${cover.object_id}?edge=320` : null;
+    return {
+        id, instance: id, names: {}, name: app.title, workspace, workspaceColor: app.color,
+        icon: preview ?? localCover,
+        fallbackIcon: parent.icon,
+        home: "/", host: workspace.zoneHost ? id : `${id}.${parent.host}`,
+        kind: "app", window: { ...parent.window, instance: "single" }, launcher: parent.launcher,
+    };
+}
+
+function workspaceParent(catalog: AppCatalog) {
+    return catalog.entries.find((entry) => entry.id === "aiworkspace" && entry.kind === "system");
+}
+
+function withWorkspaces(base: AppCatalog, directory: WorkspaceDirectory): AppCatalog {
+    const parent = workspaceParent(base);
+    if (!parent) return base;
+    const joined = directory.joined?.filter((item) => normalizeZoneHost(item?.zone_host ?? "") !== base.zoneHost) ?? [];
+    const apps = workspaceApps(directory.local ?? [], joined, base.reservedWorkspaceIds ?? []);
+    return { ...base, entries: [...base.entries, ...apps.map((app) => workspaceEntry(parent, app))], unavailableZones: directory.unavailableZones };
+}
+
 export function buildCatalog(
     zone: { did: string; host: string },
     installed: AppSummary[],
     system: unknown,
     viewer: CatalogViewer,
-    readAt = Date.now()
+    readAt = Date.now(),
+    workspaces?: WorkspaceDirectory
 ): AppCatalog {
     const listed =
         system && typeof system === "object" && Array.isArray((system as { apps?: unknown }).apps)
@@ -139,13 +192,36 @@ export function buildCatalog(
         taken.add(entry.instance);
         entries.push(entry);
     }
-    return { zone: zone.did, zoneHost: zone.host, entries, systemApps: listed ? "listed" : "unavailable", readAt };
+    const reservedWorkspaceIds = new Set([
+        ...(listed ?? FALLBACK_SYSTEM_APPS).map((app) => app?.id),
+        ...installed.flatMap((app) => [app.app_id, app.app_instance_id, ...(app.web_hosts ?? []).map((host) => host.trim().toLowerCase())]),
+    ].filter((id) => typeof id === "string" && isWorkspaceAppId(id)));
+    const catalog: AppCatalog = {
+        zone: zone.did, zoneHost: zone.host, entries, systemApps: listed ? "listed" : "unavailable", readAt, reservedWorkspaceIds,
+    };
+    return workspaces ? withWorkspaces(catalog, workspaces) : catalog;
+}
+
+async function listWorkspaces(channel: ZoneChannel, directory: WorkspaceDirectory, joined: boolean): Promise<void> {
+    try {
+        const response = await channel.rpc<{ ok: boolean; workspaces?: WorkspaceAppItem[]; joined?: WorkspaceAppItem[]; unavailable_zones?: number }>(
+            "aiworkspace", "ws.list", joined ? { joined_zones: true } : {}
+        );
+        if (response?.ok !== true) return;
+        if (joined) {
+            if (Array.isArray(response.joined)) directory.joined = response.joined;
+            if (typeof response.unavailable_zones === "number") directory.unavailableZones = response.unavailable_zones;
+        } else if (Array.isArray(response.workspaces)) directory.local = response.workspaces;
+    } catch {
+        return;
+    }
 }
 
 export async function readCatalog(
     zone: { did: string; host: string },
     channel: ZoneChannel,
-    viewer: CatalogViewer
+    viewer: CatalogViewer,
+    defer?: (loads: WorkspaceLoads) => void
 ): Promise<AppCatalog> {
     const [installed, system] = await Promise.all([
         listApps(channel).then((list) => list.apps),
@@ -158,7 +234,18 @@ export async function readCatalog(
             })
             .catch(() => null),
     ]);
-    return buildCatalog(zone, installed, system, viewer);
+    const catalog = buildCatalog(zone, installed, system, viewer);
+    if (!workspaceParent(catalog)) return catalog;
+    const directory: WorkspaceDirectory = {};
+    const local = listWorkspaces(channel, directory, false);
+    const joined = listWorkspaces(channel, directory, true);
+    const snapshot = () => withWorkspaces(catalog, directory);
+    if (defer) {
+        defer({ local, joined, snapshot });
+        return catalog;
+    }
+    await Promise.all([local, joined]);
+    return snapshot();
 }
 
 /** The client says `zh` for what Zones call `zh-CN`. */
@@ -208,17 +295,20 @@ function underPath(path: string, base: string): boolean {
 
 /** Which app a page address of this Zone belongs to. */
 export function appOfUrl(catalog: AppCatalog, url: URL): { entry: AppEntry; path: string } | undefined {
+    if (url.protocol !== "https:" || url.username || url.password || url.pathname === "/sso_callback") return undefined;
     const path = `${url.pathname}${url.search}${url.hash}`;
     const host = url.host.toLowerCase();
     if (host !== catalog.zoneHost) {
-        const entry = catalog.entries.find((candidate) => candidate.kind === "app" && candidate.host === host);
+        if (!host.endsWith(`.${catalog.zoneHost}`)) return undefined;
+        const id = host.slice(0, -catalog.zoneHost.length - 1);
+        const workspaceId = workspaceIdFromAppId(id);
+        if (workspaceId && catalog.reservedWorkspaceIds?.has(id)) return undefined;
+        const entry = catalog.entries.find((candidate) => candidate.kind === "app" && candidate.host === host && !candidate.workspace?.zoneHost);
         if (entry) return { entry, path };
-        if (host.endsWith(`.${catalog.zoneHost}`) && host.startsWith("aiws-")) {
-            const workspace = catalog.entries.find((candidate) => candidate.id === "aiworkspace");
-            // A workspace lives on an origin of its own, under the same app.
-            if (workspace) return { entry: { ...workspace, host, home: "/", kind: "app" }, path };
-        }
-        return undefined;
+        const parent = workspaceParent(catalog);
+        if (!workspaceId || !parent) return undefined;
+        const [app] = workspaceApps([{ workspace_id: workspaceId, title: id }], [], []);
+        return { entry: { ...workspaceEntry(parent, app), launcher: false }, path };
     }
     const owners = catalog.entries
         .filter((entry) => entry.kind === "system" && underPath(url.pathname, entry.home))

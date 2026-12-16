@@ -1,5 +1,6 @@
 // The apps on Home: a list of app ids in the account's desktop state of each Zone (`client_home`),
 // the same on every device.
+import { isWorkspaceAppId } from "@buckyos-desktop/workspaceApps.ts";
 import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
 import { readDesktopState, writeDesktopState } from "@buckyos-desktop/controlPanel/desktopState.ts";
 import type { AppCatalog, AppEntry } from "../apps/catalog";
@@ -22,6 +23,7 @@ export function readShortcuts(raw: unknown): string[] | null {
 export function shortcutEntries(catalog: AppCatalog, shortcuts: readonly string[], find: (catalog: AppCatalog, id: string) => AppEntry | undefined): AppEntry[] {
     const entries: AppEntry[] = [];
     for (const id of shortcuts) {
+        if (catalog.reservedWorkspaceIds?.has(id)) continue;
         const entry = find(catalog, id);
         if (entry && !entries.some((known) => known.instance === entry.instance)) entries.push(entry);
     }
@@ -34,6 +36,10 @@ export function pinnedFirst(entries: readonly AppEntry[], pinned: readonly AppEn
     const first = pinned.filter((entry) => listed.has(entry.instance));
     const taken = new Set(first.map((entry) => entry.instance));
     return [...first, ...entries.filter((entry) => !taken.has(entry.instance))];
+}
+
+export function shortcutId(entry: AppEntry): string {
+    return !entry.workspace && isWorkspaceAppId(entry.id) ? entry.instance : entry.id;
 }
 
 export function addShortcut(shortcuts: readonly string[], id: string): string[] {

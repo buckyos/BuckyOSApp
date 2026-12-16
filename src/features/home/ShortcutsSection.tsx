@@ -8,11 +8,12 @@ import { Empty } from "../../components/ui/States";
 import { useI18n } from "../../i18n";
 import { appName, findApp, type AppCatalog, type AppEntry } from "../apps/catalog";
 import { AppGridSkeleton, AppIcon, AppTile } from "../apps/AppTile";
-import { launcherEntries, useCatalog } from "../apps/useCatalog";
+import { launcherEntries, runningApps, useCatalog } from "../apps/useCatalog";
 import { clientRuntime } from "../content/clientRuntime";
 import { useRuntime } from "../content/useRuntime";
+import { useZones } from "../zone/ZoneContext";
 import type { ZoneView } from "../zone/types";
-import { addShortcut, moveShortcut, nearestIndex, removeShortcut, shortcutEntries } from "./shortcuts";
+import { addShortcut, moveShortcut, nearestIndex, removeShortcut, shortcutEntries, shortcutId } from "./shortcuts";
 import { useShortcuts } from "./useShortcuts";
 import "./home.css";
 
@@ -39,19 +40,17 @@ export const ShortcutsSection: React.FC<{ zone: ZoneView }> = ({ zone }) => {
         setEditing(false);
         setAdding(false);
         setMenu(null);
-    }, [zone.did]);
+    }, [zone.did, zone.host, userId, zone.session.identity?.did]);
 
     const entries = React.useMemo(
         () => (catalog && shortcuts ? shortcutEntries(catalog, shortcuts, (list, id) => findApp(list, id, userId)) : []),
         [catalog, shortcuts, userId]
     );
     const ready = Boolean(catalog && shortcuts);
-    const running = React.useMemo(
-        () => new Set(views.filter((view) => view.zone === zone.did).map((view) => view.appInstance)),
-        [views, zone.did]
-    );
+    const { zones } = useZones();
+    const running = React.useMemo(() => runningApps(zone.did, zones, views), [views, zones, zone.did]);
     // The list holds app ids; a shown app may have been stored by its instance.
-    const idOf = (entry: AppEntry) => shortcuts?.find((id) => id === entry.instance || id === entry.id) ?? entry.id;
+    const idOf = (entry: AppEntry) => shortcuts?.find((id) => id === entry.instance || id === shortcutId(entry)) ?? shortcutId(entry);
     const move = (entry: AppEntry, target: AppEntry | undefined) => {
         if (shortcuts && target) change(moveShortcut(shortcuts, idOf(entry), idOf(target)));
     };
@@ -100,7 +99,7 @@ export const ShortcutsSection: React.FC<{ zone: ZoneView }> = ({ zone }) => {
                     zone={zone}
                     catalog={catalog}
                     shown={new Set(entries.map((entry) => entry.instance))}
-                    onAdd={(entry) => change(addShortcut(shortcuts, entry.id))}
+                    onAdd={(entry) => change(addShortcut(shortcuts, shortcutId(entry)))}
                     onClose={() => setAdding(false)}
                 />
             ) : null}

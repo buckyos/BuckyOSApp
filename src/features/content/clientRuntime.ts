@@ -3,7 +3,9 @@
 // asks for (`useClientRuntime`).
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { HeaderState } from "buckyos/app-frame";
+import { workspaceTarget } from "@buckyos-desktop/workspaceApps.ts";
 import { nextScrollHide, scrollHideStart, type ScrollHideState } from "@buckyos-desktop/appframe/scrollHide.ts";
 import type { ActivityEntry } from "@buckyos-desktop/activity/model.ts";
 import { isMobileShell } from "../../utils/platform";
@@ -11,7 +13,7 @@ import { appName, zoneLocale } from "../apps/catalog";
 import { getTheme } from "../../theme";
 import * as notifyApi from "../notify/api";
 import type { Alert } from "../notify/types";
-import type { ZoneView } from "../zone/types";
+import { zoneIdentityKey, type ZoneView } from "../zone/types";
 import * as api from "./api";
 import { tabOfView, type PhoneTab } from "./phoneTabs";
 import { FrameHosts, type HostedView } from "./frameHosts";
@@ -89,6 +91,12 @@ export class ClientRuntime {
             presentation: (viewId) => (this.tabOf(viewId) ? "tab" : "window"),
             onAppOpen: async (view, request) => {
                 if (!(await this.mayOpen(view, request.zone))) return { ok: false, code: "denied" };
+                const host = workspaceTarget(request.app)?.zoneHost;
+                if (host) {
+                    const target = this.zones.find((zone) => zone.host === host);
+                    const focused = this.snapshot.views.some((known) => known.id === view.id && known.focused);
+                    if (!focused || (target && !(await this.mayOpen(view, target.did)))) return { ok: false, code: "denied" };
+                }
                 try {
                     await this.open.open({ ...request, zone: request.zone ?? view.zone });
                     return { ok: true };
@@ -112,6 +120,7 @@ export class ClientRuntime {
             formFactor: this.formFactor,
             locale: () => this.locale,
             views: api.listViews,
+            openExternal: openUrl,
             openView: (view) =>
                 api.openView({ ...view, presentation: this.tabOf(view.id) ? "tab" : "window" }),
             focusView: api.focusView,
@@ -122,8 +131,16 @@ export class ClientRuntime {
                 ? { enterZone: (zone: string) => this.hooks?.enterZone(zone) ?? Promise.resolve(true) }
                 : {
                       opened: (view, zone, entry) =>
-                          void renderWindowIcon({ zone: zone.did, icon: entry.icon, name: appName(entry, this.locale), id: entry.id })
-                              .then((png) => (png ? api.setViewIcon(view.id, png) : undefined))
+                          void renderWindowIcon({
+                              zone: zone.did, icon: entry.icon, name: appName(entry, this.locale), id: entry.id,
+                              fallbackIcon: entry.fallbackIcon, color: entry.workspaceColor, scope: entry.workspace ? zoneIdentityKey(zone) : "",
+                          })
+                              .then((png) => {
+                                  if (!png || view.account !== this.account) return;
+                                  const current = this.zones.find((candidate) => candidate.did === zone.did);
+                                  if (!current || current.signed_out || zoneIdentityKey(current) !== zoneIdentityKey(zone)) return;
+                                  return api.setViewIcon(view.id, png);
+                              })
                               .catch((error) => console.info("[Content] no window icon", view.id, error)),
                   }),
         });
@@ -152,6 +169,7 @@ export class ClientRuntime {
         const accents = (list: ZoneView[]) => list.map((zone) => `${zone.did}=${zone.accent ?? ""}`).join(" ");
         const changed = accents(this.zones) !== accents(zones);
         this.zones = zones;
+        this.open.syncCatalogs();
         if (changed) this.frames.lookChanged();
     }
 

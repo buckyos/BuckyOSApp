@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { buildCatalog } from "../apps/catalog";
+import { buildCatalog, findApp, readCatalog } from "../apps/catalog";
+import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
 import type { ZoneView } from "../zone/types";
 import { OpenService, type OpenServiceOptions } from "./openService";
 import { OpenError, type OpenViewRequest, type ViewInfo } from "./types";
@@ -9,6 +10,13 @@ const registry = vi.hoisted(() => ({ handlers: {} as Record<string, unknown> }))
 vi.mock("../zone/channel", () => ({
     zoneChannel: () => ({ rpc: async (_: string, method: string, params: { notify_id: string }) => {
         if (method !== "notify.get") throw Error(method);
+        if (params.notify_id === "aiws") return {
+            notify_id: "aiws", url: "https://bob.example/messagehub", status: "open", to_user: "bob", kind: "notice", prompt: {},
+            source: {
+                app_id: "system:aiworkspace", event_type: "aiws.comment.direct",
+                link: "https://aiws-2612k8r2.bob.example/trip/map?id=canvas&annotation=note&record=record",
+            },
+        };
         return { notify_id: params.notify_id, url: "/messagehub", status: params.notify_id === "gone" ? "dismissed" : "open",
             to_user: "bob", kind: "notice", prompt: {}, source: params.notify_id === "nt-1"
                 ? { app_id: "system:control-panel", event_type: "task.failed", subject_task_id: "t-42", link: "/taskcenter?taskid=t-42" }
@@ -253,4 +261,160 @@ it("opens registered pages without an app catalog, asking only for an unbound in
         "https://bob.example/sysdlg/saveas?url=https%3A%2F%2Fcdn.example%2Ffile",
         "https://share.carol.example/s/abc",
     ]);
+});
+
+describe("workspace views", () => {
+    const a = "aiws-2612a0b3";
+    const b = "aiws-2612k8r2";
+    const local = [{ workspace_id: "ws_2612a0b3", title: "Trip" }, { workspace_id: "ws_2612k8r2", title: "Trip" }];
+    const catalogFor: typeof readCatalog = async (zone, _channel, viewer) =>
+        buildCatalog(zone, [], null, viewer, Date.now(), {
+            local,
+            joined: ["carol.example", "away.example"].map((zone_host) => ({ ...local[0], zone_host })),
+        });
+
+    it("focuses the same view from a launcher, a page, app.open and a notification, separately from the list", async () => {
+        const open = service({ readCatalog: catalogFor });
+        await open.open({ zone: bob.did, app: "aiworkspace" });
+        await open.open({ zone: bob.did, app: a });
+        await open.openLink(`https://${b}.bob.example/trip?lang=zh`);
+        expect(opened.map((view) => view.appInstance)).toEqual(["aiworkspace", a, b]);
+        expect(new Set(opened.map((view) => view.id)).size).toBe(3);
+        views[1].path = "/trip/map?id=original";
+        views[1].minimized = true;
+        await open.openLink(`https://${a}.bob.example/trip?lang=en`);
+        await open.openLink(`buckyos://app.open?v=1&zone=bob.example&app=${a}`);
+        await open.open({ zone: bob.did, app: b, mode: "new", window: "other" });
+        await open.openLink(`https://bob.example/?open-app=${b}&path=%2F%3Fid%3Dcanvas%26block%3Ditem%26p.date%3Dtoday`);
+        await open.openAlert({
+            account: "did:bns:me", zone: bob.did, tag: "t", zoneLabel: "Bob", title: "", body: "", atMs: 0, level: "sound",
+            target: { kind: "notify", notify_id: "aiws", link: null },
+        });
+        expect(options.focusView).toHaveBeenNthCalledWith(1, views[1].id, undefined);
+        expect(options.focusView).toHaveBeenNthCalledWith(2, views[1].id, undefined);
+        expect(options.focusView).toHaveBeenNthCalledWith(3, views[2].id, undefined);
+        expect(options.focusView).toHaveBeenNthCalledWith(4, views[2].id, `https://${b}.bob.example/?id=canvas&block=item&p.date=today`);
+        expect(options.focusView).toHaveBeenNthCalledWith(5, views[2].id, `https://${b}.bob.example/trip/map?id=canvas&annotation=note&record=record`);
+        expect(opened).toHaveLength(3);
+        await expect(open.open({ zone: bob.did, app: b, path: "/sso_callback?nonce=bad" })).rejects.toMatchObject({ reason: "unsupported" });
+    });
+
+    it("opens unlisted direct pages but never derives a host from an unknown launcher id", async () => {
+        const open = service({ readCatalog: catalogFor });
+        await open.openLink("https://aiws-2612else.bob.example/trip/map?id=shared");
+        expect(opened[0]).toMatchObject({ app: "aiws-2612else", appInstance: "aiws-2612else" });
+        await expect(open.open({ zone: bob.did, app: "aiws-2612else" })).rejects.toMatchObject({ reason: "app_not_found" });
+        expect(opened).toHaveLength(1);
+    });
+
+    it("preserves a deep page when another open arrives while its window is being created", async () => {
+        let ready!: () => void;
+        const pending = new Promise<void>((resolve) => { ready = resolve; });
+        const open = service({ readCatalog: catalogFor });
+        const create = options.openView;
+        options.openView = vi.fn(async (request) => {
+            await pending;
+            return create(request);
+        });
+        const link = open.openLink(`https://${a}.bob.example/trip/map?id=canvas`);
+        await vi.waitFor(() => expect(options.openView).toHaveBeenCalledOnce());
+        const icon = open.open({ zone: bob.did, app: a });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        ready();
+        const [first, second] = await Promise.all([link, icon]);
+        expect(first?.id).toBe(second?.id);
+        expect(opened).toHaveLength(1);
+        expect(options.focusView).toHaveBeenCalledWith(first?.id, undefined);
+    });
+
+    it("keeps the same short label in different Zones separate and never sends a local launch callback abroad", async () => {
+        const openExternal = vi.fn(async () => undefined);
+        const open = service({ readCatalog: catalogFor, openExternal });
+        await open.open({ zone: bob.did, app: a });
+        await open.open({ zone: bob.did, app: a + ".carol.example" });
+        await open.open({ zone: carol.did, app: a });
+        await open.open({ zone: bob.did, app: a + ".away.example", path: "/sso_callback?nonce=unsafe" });
+        expect(opened.map((view) => view.zone)).toEqual([bob.did, carol.did]);
+        expect(new Set(opened.map((view) => view.id)).size).toBe(2);
+        expect(options.focusView).toHaveBeenCalledWith(views[1].id, undefined);
+        expect(openExternal).toHaveBeenCalledWith("https://aiws-2612a0b3.away.example/");
+        await expect(open.open({ zone: bob.did, app: a + ".unknown.example" })).rejects.toMatchObject({ reason: "app_not_found" });
+        expect(openExternal).toHaveBeenCalledTimes(1);
+    });
+
+    function delayedCatalog(apps: typeof installed = []) {
+        let finish!: (items: typeof local) => void;
+        const rows = new Promise<typeof local>((resolve) => { finish = resolve; });
+        const channel: ZoneChannel = {
+            fetch: async () => new Response(null, { status: 404 }),
+            rpc: async <T,>(_service: string, method: string, params?: Record<string, unknown>) => {
+                if (method === "apps.list") return { apps } as T;
+                if (params?.joined_zones) return new Promise<T>(() => undefined);
+                return { ok: true, workspaces: await rows } as T;
+            },
+        };
+        const loader: typeof readCatalog = (zone, _channel, viewer, defer) => readCatalog(zone, channel, viewer, defer);
+        return { finish, loader };
+    }
+
+    it("never resolves a stale workspace reference to an installed app sharing its id", async () => {
+        const instance = a + "@bob";
+        const { loader } = delayedCatalog([{ ...installed[0], app_id: a, app_instance_id: instance }]);
+        const open = service({ readCatalog: loader });
+        await open.open({ zone: bob.did, app: instance });
+        await expect(open.open({ zone: bob.did, app: a })).rejects.toMatchObject({ reason: "app_not_found" });
+        await expect(open.openLink(`https://${a}.bob.example/`)).rejects.toMatchObject({ reason: "app_not_found" });
+        expect(opened).toHaveLength(1);
+        expect(opened[0]).toMatchObject({ appInstance: instance, url: "https://notes.bob.example/" });
+        expect(options.focusView).not.toHaveBeenCalled();
+    });
+
+    it("does not wait for the local directory to open regular apps or for remote Zones to open local workspaces", async () => {
+        const { finish, loader } = delayedCatalog();
+        const open = service({ readCatalog: loader });
+        const cold = open.open({ zone: bob.did, app: a });
+        await open.open({ zone: bob.did, app: "messagehub" });
+        expect(opened.map((view) => view.app)).toEqual(["messagehub"]);
+        finish(local);
+        await cold;
+        expect(opened.map((view) => view.app)).toEqual(["messagehub", a]);
+    });
+
+    it("drops a late workspace list and open request when the account changes", async () => {
+        const { finish, loader } = delayedCatalog();
+        let account = "first";
+        const open = service({ readCatalog: loader, account: () => account });
+        await open.catalog(bob);
+        const cold = open.open({ zone: bob.did, app: a });
+        account = "second";
+        open.syncCatalogs();
+        finish(local);
+        await expect(cold).rejects.toMatchObject({ reason: "not_owner" });
+        expect(open.cachedCatalog(bob)).toBeUndefined();
+        expect(opened).toHaveLength(0);
+    });
+
+    it("does not focus a view left over from a different account", async () => {
+        const open = service({ readCatalog: catalogFor });
+        await open.open({ zone: bob.did, app: a });
+        views[0].account = "former";
+        await expect(open.openLink(`https://${a}.bob.example/`)).rejects.toMatchObject({ reason: "not_owner" });
+        expect(options.focusView).not.toHaveBeenCalled();
+        expect(opened).toHaveLength(1);
+    });
+
+    it("ignores an older response after a refresh confirmed revocation", async () => {
+        const old = delayedCatalog();
+        const latest = delayedCatalog();
+        const loaders = [old.loader, latest.loader];
+        const open = service({ readCatalog: (...args) => loaders.shift()!(...args) });
+        await open.catalog(bob);
+        await open.catalog(bob, 0);
+        latest.finish([local[1]]);
+        await vi.waitFor(() => expect(findApp(open.cachedCatalog(bob)!, b)).toBeDefined());
+        old.finish([local[0]]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(findApp(open.cachedCatalog(bob)!, a)).toBeUndefined();
+        expect(findApp(open.cachedCatalog(bob)!, b)).toBeDefined();
+    });
 });
