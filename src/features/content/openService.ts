@@ -9,18 +9,23 @@ import {
     resolveContentHandlers,
     systemOpenUrl,
     type ContentHints,
+    type ContentDefaults,
     type ContentOpenTarget,
+    type ContentRegistry,
     type HandlerPlan,
     type OpenRequest,
+    type ShareMessage,
 } from "buckyos/content";
 import { notificationTarget } from "@buckyos-desktop/activity/notifies.ts";
 import { msgCenterOf } from "@buckyos-desktop/channel.ts";
 import { activityPath, notifyPath, type ActivityEntry } from "@buckyos-desktop/activity/model.ts";
 import { workspaceTarget } from "@buckyos-desktop/workspaceApps.ts";
-import { appName, appOfUrl, findApp, pagePath, pageUrl, readCatalog, type AppCatalog, type AppEntry, type WorkspaceLoads } from "../apps/catalog";
+import { appName, appOfUrl, findApp, keepWorkspaces, pagePath, pageUrl, readCatalog, type AppCatalog, type AppEntry, type WorkspaceLoads } from "../apps/catalog";
 import { zoneChannel, zoneClients } from "../zone/channel";
 import { zoneIdentityKey, zoneTitle, type ZoneView } from "../zone/types";
 import type { Alert } from "../notify/types";
+import type { ShareTarget } from "../share/targets";
+import type { ShareAnswer } from "./frameHosts";
 import { readLink } from "./openUrl";
 import { OpenError, type OpenViewRequest, type ViewInfo } from "./types";
 
@@ -48,6 +53,8 @@ export interface OpenServiceOptions {
     sendOpen: (viewId: string, request: OpenRequest) => Promise<"accepted" | "preview" | "refused">;
     /** The launch request a view about to open gets in its `frame.init`. */
     setLaunch: (viewId: string, request: OpenRequest) => void;
+    /** Gives what the user shares to a view; with `nextPage` the page it goes to next gets it. */
+    sendShare: (viewId: string, message: ShareMessage, nextPage?: boolean) => Promise<ShareAnswer>;
     /** Lets the user pick an app; null when they decided not to. */
     choose: (choice: HandlerChoice) => Promise<string | null>;
     /** A phone shows one Zone at a time: it goes to the Zone before something of it opens. */
@@ -114,7 +121,7 @@ export class OpenService {
         }, (loads) => { workspaces = loads; })
             .then((catalog) => {
                 if (this.catalogs.get(key) !== entry) throw new OpenError("not_owner", zone.did);
-                entry.catalog = catalog;
+                entry.catalog = keepWorkspaces(catalog, entry.catalog);
                 entry.workspaces = workspaces;
                 if (workspaces) {
                     const update = () => {
@@ -357,14 +364,21 @@ export class OpenService {
         }
     }
 
+    /** What the apps of a Zone do with content, and what the user decided about them. */
+    async contentHandlers(zone: ZoneView): Promise<{ registry: ContentRegistry; defaults: ContentDefaults }> {
+        const userId = zone.session.identity?.user_id;
+        if (!userId) throw new OpenError("need_login", zone.did);
+        const client = zoneClients(zone, zone.session.identity).contentRegistry(userId);
+        await client.refresh();
+        return { registry: client.registry, defaults: client.defaults };
+    }
+
     private async handlers(zone: ZoneView, source: OpenRequest["source"], hints: ContentHints): Promise<{ plans: HandlerPlan[]; catalog: AppCatalog }> {
         const catalog = await this.catalog(zone);
-        const userId = zone.session.identity?.user_id;
-        const registry = userId ? zoneClients(zone, zone.session.identity).contentRegistry(userId) : null;
-        await registry?.refresh().catch((error) => console.warn("[Open] content handlers", error));
+        const content = await this.contentHandlers(zone).catch((error) => console.warn("[Open] content handlers", error));
         const plans = resolveContentHandlers(
-            registry?.registry ?? { schema_version: 1, handlers: {} },
-            registry?.defaults ?? emptyDefaults(),
+            content?.registry ?? { schema_version: 1, handlers: {} },
+            content?.defaults ?? emptyDefaults(),
             contentDescriptor(source, hints),
             "open",
             {},
@@ -427,6 +441,41 @@ export class OpenService {
         });
         this.options.setLaunch(view.id, open);
         return view;
+    }
+
+    /** Brings the app or workspace that is to take a share to the front and gives it the content; what is typed in it
+     * stays. The app shows the content to the user, who decides there. */
+    async share(zoneDid: string, target: ShareTarget, message: ShareMessage): Promise<ViewInfo> {
+        const zone = this.zone(zoneDid);
+        const entry = target.app;
+        if (!entry) throw new OpenError("app_not_found", zone.did);
+        const owner = this.catalogKey(zone);
+        if (this.options.enterZone && !(await this.options.enterZone(zone.did))) throw new OpenError("canceled", zone.did, entry.id);
+        const send = async (viewId: string, nextPage?: boolean) => {
+            const answer = await this.options.sendShare(viewId, message, nextPage);
+            if (answer === "refused") throw new OpenError("failed", zone.did, entry.id);
+            return answer === "accepted";
+        };
+        const fresh = entry.window.instance === "multi" && target.newWindow === true;
+        const [running] = fresh ? [] : (await this.options.views())
+            .filter((view) => view.zone === zone.did && view.appInstance === entry.instance)
+            .sort((left, right) => right.lastActive - left.lastActive);
+        this.checkOwner(zone, owner);
+        if (!running) {
+            const view = await this.openEntry(zone, entry, {
+                zone: zone.did,
+                app: entry.id,
+                ...(target.path ? { path: target.path } : {}),
+                ...(fresh ? { mode: "new" as const } : {}),
+            }, owner);
+            if (!(await send(view.id))) throw new OpenError("no_share", zone.did, entry.id);
+            return view;
+        }
+        if (await send(running.id)) return this.options.focusView(running.id);
+        // Another page of an installed app is open: its page for shares takes the place.
+        if (!target.path) throw new OpenError("no_share", zone.did, entry.id);
+        await send(running.id, true);
+        return this.options.focusView(running.id, pageUrl(entry, target.path));
     }
 
     private async openPreview(zone: ZoneView, request: Omit<OpenRequest, "requestId">, hints: ContentHints, newWindow: boolean): Promise<ViewInfo> {

@@ -248,6 +248,8 @@ type InvokeOpenEvent = {
 
 保留 buckyos scheme，另以 autoVerify 认领 https://jump.buckyos.org/go/ 前缀。根路径、资源和各 Zone 入口留在浏览器。站点 /.well-known/assetlinks.json 声明 com.buckyos.buckyosapp 的发布证书。只转换 §2.4 的 U1a，客户端不再打开 U1a。
 
+系统分享（`ACTION_SEND`、`ACTION_SEND_MULTIPLE`，MIME 为 `*/*`）是另一个入口，不经过本协议：内容由 `content/Shares.kt` 接收，用户在分享面板里选去处，再经 App Frame 交给应用，契约见 buckyos 仓库 `design/sdk/context ext.md` §9.5。分享的内容只有一个链接，而且这个链接属于用户自己的 Zone 或是 `buckyos://` 时，面板的第一项是“打开”，点击后按本协议处理。
+
 ### 6.3 iOS
 
 iOS 需要注册 URL Types：

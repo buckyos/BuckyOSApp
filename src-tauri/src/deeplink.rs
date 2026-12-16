@@ -69,6 +69,8 @@ pub fn deeplink_ready(app: AppHandle) {
     }
     #[cfg(target_os = "android")]
     crate::content::mobile::page_ready(&app);
+    #[cfg(mobile)]
+    crate::content::mobile::share::page_ready(&app);
 }
 
 #[test]

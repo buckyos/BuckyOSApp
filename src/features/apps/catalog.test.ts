@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
 import type { AppSummary } from "@buckyos-desktop/controlPanel/apps.ts";
-import { appName, appOfUrl, buildCatalog, findApp, pagePath, pageUrl, readCatalog } from "./catalog";
+import { appName, appOfUrl, buildCatalog, findApp, keepWorkspaces, pagePath, pageUrl, readCatalog } from "./catalog";
 
 const zone = { did: "did:bns:bob", host: "bob.example" };
 const summary = (patch: Partial<Record<keyof AppSummary, unknown>>) =>
@@ -202,5 +202,45 @@ describe("AI Workspace directory", () => {
             },
         };
         expect((await readCatalog(zone, channel, viewer)).entries.map((entry) => entry.id)).toEqual(["aiworkspace", "notes.example"]);
+    });
+
+    it("knows what may be shared with the workspaces of this Zone only", () => {
+        const share_targets = [{ id: "place", title: "Add to places", selectors: [{ schema: "google.maps.place" }], to: "table" as const }];
+        const catalog = buildCatalog(zone, [], aiws, viewer, 0, {
+            local: [{ ...first, share_targets, owner_principal: "bob", opened_at: "2026-12-01T00:00:00Z" }, { ...shared, share_targets: [] }],
+            joined: [{ ...first, share_targets, zone_host: "carol.example" }],
+        });
+        expect(catalog.entries.map((entry) => entry.share)).toEqual([
+            undefined,
+            { targets: share_targets, title: "Trip", owner: "bob", openedAt: Date.parse("2026-12-01T00:00:00Z") },
+            undefined,
+            undefined,
+        ]);
+    });
+
+    it("tells workspaces on their way from those that could not be read, and keeps the ones it knew", async () => {
+        let ok = true;
+        const channel: ZoneChannel = {
+            fetch: async () => Response.json(aiws),
+            rpc: async <T,>(_service: string, method: string, params?: Record<string, unknown>) => {
+                if (method === "apps.list") return { apps: [] } as T;
+                if (params?.joined_zones) return { ok: true, joined: [] } as T;
+                return { ok, workspaces: [first] } as T;
+            },
+        };
+        const read = async () => {
+            let rest: { local: Promise<void>; snapshot: () => ReturnType<typeof buildCatalog> } | undefined;
+            const now = await readCatalog(zone, channel, viewer, (value) => (rest = value as typeof rest));
+            await rest!.local;
+            return { now, then: rest!.snapshot() };
+        };
+        const good = await read();
+        expect(good.now.workspaces).toBe("loading");
+        expect(good.then).toMatchObject({ workspaces: undefined, entries: [{ id: "aiworkspace" }, { id: "aiws-2612a0b3" }] });
+        ok = false;
+        const bad = await read();
+        expect(keepWorkspaces(bad.now, good.then).entries.map((entry) => entry.id)).toEqual(["aiworkspace", "aiws-2612a0b3"]);
+        expect(bad.then.workspaces).toBe("failed");
+        expect(keepWorkspaces(bad.then, good.then).entries.map((entry) => entry.id)).toEqual(["aiworkspace"]);
     });
 });

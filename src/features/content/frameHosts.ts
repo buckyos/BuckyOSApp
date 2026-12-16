@@ -12,8 +12,9 @@ import {
     type FrameScroll,
     type HeaderEvent,
     type HeaderState,
+    type ShareResult,
 } from "buckyos/app-frame";
-import type { ContentHints, ContentOpenTarget, OpenRequest } from "buckyos/content";
+import { ShareError, type ContentHints, type ContentOpenTarget, type OpenRequest, type ShareMessage } from "buckyos/content";
 import type { AppOpenRequest } from "buckyos/open-app";
 
 export interface HostedView {
@@ -48,7 +49,11 @@ export interface FrameHostsOptions {
     onHeader?: (view: HostedView, header: HeaderState) => void;
     /** Where the page's main scroller is (`frame.scroll`): the bars that hide while it scrolls on follow it. */
     onScroll?: (view: HostedView, scroll: FrameScroll) => void;
+    /** The page is finished with a share, or opened without taking it. */
+    onShareEnd?: (view: HostedView, requestId: string, status: ShareResult["status"] | "unsupported") => void;
 }
+
+export type ShareAnswer = "accepted" | "refused" | "unsupported";
 
 interface Hosted {
     view: HostedView;
@@ -65,6 +70,7 @@ const IN_ORDER_WAIT_MS = 1000;
 export class FrameHosts {
     private hosts = new Map<string, Hosted>();
     private launches = new Map<string, OpenRequest>();
+    private shares = new Map<string, ShareMessage>();
     private insets = new Map<string, FrameInsets>();
     private outbox = new Map<string, Promise<void>>();
 
@@ -73,6 +79,7 @@ export class FrameHosts {
     private init(view: HostedView): Omit<FrameInit, "nonce"> {
         const look = this.options.look();
         const launch = this.launches.get(view.id);
+        const share = this.shares.get(view.id);
         const insets = this.insets.get(view.id);
         return {
             windowId: view.id,
@@ -89,6 +96,7 @@ export class FrameHosts {
                 ...(this.options.formFactor === "mobile" ? ["header", HEADER_V2_CAPABILITY, HEADER_V3_CAPABILITY] : []),
             ],
             ...(launch ? { launch } : {}),
+            ...(share ? { share } : {}),
             ...(insets ? { insets } : {}),
         };
     }
@@ -113,6 +121,8 @@ export class FrameHosts {
             onRequestClose: () => this.options.onRequestClose(view),
             onHeader: (header) => this.options.onHeader?.(view, header),
             onScroll: (scroll) => this.options.onScroll?.(view, scroll),
+            onShareResult: ({ requestId, status }) => this.shareEnded(view, requestId, status),
+            onShareUnsupported: (requestId) => this.shareEnded(view, requestId, "unsupported"),
         });
         this.hosts.set(view.id, { view, host, deliver: (message) => deliver(message), focused: false });
     }
@@ -121,6 +131,7 @@ export class FrameHosts {
         this.hosts.get(viewId)?.host.dispose();
         this.hosts.delete(viewId);
         this.launches.delete(viewId);
+        this.shares.delete(viewId);
         this.insets.delete(viewId);
         this.outbox.delete(viewId);
     }
@@ -210,6 +221,31 @@ export class FrameHosts {
         } catch {
             return "refused";
         }
+    }
+
+    private shareEnded(view: HostedView, requestId: string, status: ShareResult["status"] | "unsupported"): void {
+        if (this.shares.get(view.id)?.requestId === requestId) this.shares.delete(view.id);
+        this.options.onShareEnd?.(view, requestId, status);
+    }
+
+    /** Gives a share to a view's page: at once, or when the page starts if it has not yet (`nextPage`: the page there
+     *  now is not meant). A page that starts and takes none is told with `onShareEnd`. */
+    async share(viewId: string, message: ShareMessage, nextPage = false): Promise<ShareAnswer> {
+        if (nextPage) this.reset(viewId);
+        this.shares.set(viewId, message);
+        const hosted = this.hosts.get(viewId);
+        if (!hosted?.host.ready) {
+            hosted?.host.update(this.init(hosted.view));
+            return "accepted";
+        }
+        let answer: ShareAnswer = "refused";
+        try {
+            if (await hosted.host.share(message)) return "accepted";
+        } catch (error) {
+            if (error instanceof ShareError && error.code === "unsupported") answer = "unsupported";
+        }
+        if (this.shares.get(viewId) === message) this.shares.delete(viewId);
+        return answer;
     }
 
     /** Whether the app agrees to close. `pending`: it is asking its user. */

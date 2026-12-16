@@ -1,5 +1,6 @@
 package com.buckyos.buckyosapp
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -20,6 +21,7 @@ import com.buckyos.buckyosapp.audio.RecorderService
 import com.buckyos.buckyosapp.content.ContainerLayout
 import com.buckyos.buckyosapp.content.FileChooser
 import com.buckyos.buckyosapp.content.PermissionAsker
+import com.buckyos.buckyosapp.content.Shares
 
 class MainActivity : TauriActivity() {
   // Results of other activities must be registered before this one starts.
@@ -28,6 +30,8 @@ class MainActivity : TauriActivity() {
   val notifications = PermissionAsker.notifications(this)
   val localNetwork = PermissionAsker.localNetwork(this)
   val locationPermission = PermissionAsker.location(this)
+  lateinit var shares: Shares
+    private set
   lateinit var container: ContainerLayout
     private set
   private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -38,6 +42,7 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     NativeBridge.attach(this)
+    shares = Shares(this)
     applySystemBarsTheme(isLightTheme())
     // The last in line: reached when no local page handles the back button (it has not loaded yet).
     onBackPressedDispatcher.addCallback(object : OnBackPressedCallback(true) {
@@ -48,6 +53,13 @@ class MainActivity : TauriActivity() {
 
     super.onCreate(savedInstanceState)
     lockPortraitOrientation()
+    // An activity the system makes again has the intent it was started with.
+    if (savedInstanceState == null) shares.take(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    shares.take(intent)
   }
 
   override fun onResume() {
@@ -70,6 +82,13 @@ class MainActivity : TauriActivity() {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     NativeBridge.onEvent("{\"kind\":\"focus\"}")
+  }
+
+  /** The page below may hold the focus, and its keyboard would cover what is drawn over it. */
+  fun focusModal() {
+    if (container.mainView.hasFocus()) return
+    if (hasWindowFocus()) WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+    container.mainView.requestFocus()
   }
 
   override fun onDestroy() {

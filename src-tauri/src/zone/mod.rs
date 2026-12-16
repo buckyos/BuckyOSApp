@@ -9,6 +9,8 @@ pub mod media;
 pub mod registry;
 pub mod secret;
 pub mod session;
+#[cfg(any(mobile, test))]
+pub mod upload;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;

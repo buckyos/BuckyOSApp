@@ -4,7 +4,7 @@ BUCKYOS_SIM=<udid> python3 test/mobile/container.py [section …]
 BUCKYOS_ADB=<serial> python3 test/mobile/container.py [section …]
 """
 import http.server, json, os, socket, sys, tempfile, threading, time
-from client import HOME, IOS, LOCAL, Client, check, failed
+from client import APP, HOME, IOS, LOCAL, Client, adb, check, failed
 
 c = Client()
 ZONE = os.environ.get("BUCKYOS_TEST_ZONE_HOST", "test.buckyos.io")
@@ -244,6 +244,40 @@ def section_activation():
     check("which answer", c.js(origin, "BuckyApi.getPublicKey()")["code"] == 0)
     c.invoke("activation_close", id=opened["id"]); time.sleep(1.5)
     check("closed", not any(origin in url for url in c.urls()))
+
+
+def section_share():
+    """What other apps share with the client (buckyos notepads/share-target-todo.md)."""
+    if IOS: return
+    def share(what, flags=""):
+        adb("shell", f"am start {flags} -n {APP}/.MainActivity -a android.intent.action.SEND {what}")
+    text = lambda value: f"-t text/plain --es android.intent.extra.TEXT '{value}'"
+    panel = lambda: c.main("document.querySelector('[data-testid=share-panel]')?.innerText ?? null")
+    targets = lambda: c.main("[...document.querySelectorAll('[data-testid=share-targets] [data-target]')].map((b) => b.dataset.target)")
+    pick = lambda key: c.main(f"(document.querySelector('[data-testid=share-targets] [data-target=\"{key}\"]').click(), true)", gesture=True)
+    def back():
+        adb("shell", "input keyevent 4")
+        c.wait(lambda: panel() is None, 5, "the panel closed")
+    share(text("Machu Picchu\nAguas Calientes, Peru\nhttps://maps.app.goo.gl/abc123"))
+    c.wait(targets, 20, "the targets")
+    check("a place is known by its link", "Machu Picchu" in panel() and "Aguas Calientes, Peru" in panel(), panel())
+    check("a message and a post take it", {"system#share-message", "system#share-post"} <= set(targets()), targets())
+    back()
+    check("leaving it goes back to the app before", "buckyosapp" not in adb("shell", "dumpsys activity activities | grep topResumedActivity"))
+    share(text("again"), "-f 0x10100000"); time.sleep(3)
+    check("the recent apps do not share it again", panel() is None, panel())
+    share("-t image/png --eu android.intent.extra.STREAM content://media/external/images/media/1"); time.sleep(3)
+    check("what cannot be read is said so", targets() == [] and c.main("document.querySelector('[data-testid=share-refused]') !== null"), panel())
+    back()
+    share(text(f"https://{ZONE}/workspace"))
+    c.wait(targets, 20, "the targets")
+    check("an address of the Zone opens as well", c.main("document.querySelector('[data-testid=share-open-link]') !== null"))
+    back()
+    share(text("hello"))
+    c.wait(targets, 20, "the targets")
+    pick("system#share-message")
+    c.wait(lambda: "hello" in c.js("messagehub", "document.body.innerText"), 30, "the page with what was shared")
+    check("a page has only the files of its own share", c.js("messagehub", "fetch('/.buckyos/share/00000000000000000000000000000000/0').then((r) => r.status)") == 404)
 
 
 SECTIONS = {name[8:]: work for name, work in list(globals().items()) if name.startswith("section_")}

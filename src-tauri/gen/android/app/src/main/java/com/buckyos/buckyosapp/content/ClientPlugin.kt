@@ -229,6 +229,7 @@ class ClientPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.getArgs()
     val blocks = args.optJSONArray("blocks")
     main.container.mainHost.modal = args.optBoolean("modal")
+    if (main.container.mainHost.modal) main.focusModal()
     main.container.mainHost.blocks = if (blocks == null) emptyList() else (0 until blocks.length()).map { rect(blocks.getJSONObject(it)) }
     invoke.resolve()
   }
@@ -259,6 +260,21 @@ class ClientPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun toBackground(invoke: Invoke) = onMain {
     activity.moveTaskToBack(true)
+    invoke.resolve()
+  }
+
+  // ---- what the user shares from another app ----
+
+  /** Only this view may read the files of a share from now on; false when the share is gone. */
+  @Command
+  fun giveShare(invoke: Invoke) {
+    val args = invoke.getArgs()
+    invoke.resolve(JSObject().put("given", main.shares.give(args.getString("id"), args.getString("view"))))
+  }
+
+  @Command
+  fun dropShare(invoke: Invoke) {
+    main.shares.drop(invoke.getArgs().getString("id"))
     invoke.resolve()
   }
 

@@ -863,6 +863,13 @@ pub(crate) mod tests {
         (script, sessions, key)
     }
 
+    /// A session that is there already, over any transport.
+    pub(crate) fn signed_in_over(transport: Arc<dyn ZoneTransport>) -> (Sessions, ZoneKey) {
+        let (_, _, key, secrets) = fixture();
+        secrets.set(&tokens_key(&key), pair(900, "a").to_string().as_bytes());
+        (Sessions::new(transport, secrets), key)
+    }
+
     #[tokio::test]
     async fn the_digest_matches_the_websdk() {
         // hashPassword("alice", "bucky2025") of buckyos-websdk

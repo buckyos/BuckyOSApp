@@ -19,8 +19,11 @@ import { tabOfView, type PhoneTab } from "./phoneTabs";
 import { FrameHosts, type HostedView } from "./frameHosts";
 import { readLink } from "./openUrl";
 import { OpenService, type HandlerChoice } from "./openService";
-import { frontChanged } from "./mobileViews";
+import { frontChanged, toBackground, type MobileView } from "./mobileViews";
 import { openErrorOf } from "./openFailure";
+import { PROGRESS_EVENT, SHARE_EVENT } from "../share/api";
+import type { ShareNews } from "../share/content";
+import { ShareDesk, type Share, type ShareState } from "../share/shareDesk";
 import { renderWindowIcon } from "./windowIcon";
 import { OpenError, type OpenFailure, type ViewInfo } from "./types";
 
@@ -44,9 +47,11 @@ export interface RuntimeSnapshot {
     /** The last thing that could not be opened. */
     failure: { reason: OpenFailure; zone?: string; app?: string; detail?: string; at: number } | null;
     download: { name: string | null; path: string | null; success: boolean; at: number } | null;
+    /** Phone: what other apps share with the client. */
+    share: ShareState;
 }
 
-const EMPTY: RuntimeSnapshot = { views: [], front: null, headers: {}, scrolls: {}, leaving: null, choice: null, signIn: null, failure: null, download: null };
+const EMPTY: RuntimeSnapshot = { views: [], front: null, headers: {}, scrolls: {}, leaving: null, choice: null, signIn: null, failure: null, download: null, share: { current: null, saved: [] } };
 
 export interface RuntimeHooks {
     /** Shows one of the main window's tabs. */
@@ -68,6 +73,7 @@ export class ClientRuntime {
     readonly formFactor: "desktop" | "mobile" = isMobileShell() ? "mobile" : "desktop";
     readonly frames: FrameHosts;
     readonly open: OpenService;
+    readonly share: ShareDesk;
     private account: string | null = null;
     private zones: ZoneView[] = [];
     private locale = "en";
@@ -113,6 +119,17 @@ export class ClientRuntime {
             onRequestClose: (view) => void this.closeView(view.id),
             onHeader: (view, header) => this.patch({ headers: { ...this.snapshot.headers, [view.id]: header } }),
             onScroll: (view, scroll) => this.scrolled(view.id, scroll),
+            onShareEnd: (view, requestId, status) => this.share.settled(view.id, requestId, status, view.zone, view.app),
+        });
+        this.share = new ShareDesk({
+            open: (zone, target, message) => this.asUser(() => this.open.share(zone, target, message)),
+            send: (viewId, message, nextPage) => {
+                const view = this.snapshot.views.find((known) => known.id === viewId) as MobileView | undefined;
+                return this.frames.share(viewId, message, nextPage || view?.discarded === true);
+            },
+            isShown: (viewId) => this.isShown(viewId),
+            leave: () => void toBackground().catch((error) => console.warn("[Share] leaving", error)),
+            changed: (share) => this.patch({ share }),
         });
         this.open = new OpenService({
             account: () => this.account,
@@ -126,6 +143,7 @@ export class ClientRuntime {
             focusView: api.focusView,
             sendOpen: (viewId, request) => this.frames.sendOpen(viewId, request),
             setLaunch: (viewId, request) => this.frames.setLaunch(viewId, request),
+            sendShare: (viewId, message, nextPage) => this.share.send(viewId, message, nextPage),
             choose: (choice) => this.choose(choice),
             ...(this.formFactor === "mobile"
                 ? { enterZone: (zone: string) => this.hooks?.enterZone(zone) ?? Promise.resolve(true) }
@@ -210,6 +228,8 @@ export class ClientRuntime {
             this.patch({ download: { ...download, at: Date.now() } })
         );
         await on<Alert>(notifyApi.ACTIVATE_EVENT, (alert) => void this.openAlert(alert));
+        await on<ShareNews>(SHARE_EVENT, (news) => this.share.receive(news));
+        await on<{ id: string; done: number }>(PROGRESS_EVENT, ({ id, done }) => this.share.progress(id, done));
         await on<string>("buckyos://tray-show", () => this.hooks?.showTab("activity"));
         await on<null>("app://quit-request", () => void this.quit());
         const views = await api.listViews().catch(() => []);
@@ -221,6 +241,7 @@ export class ClientRuntime {
         const others = this.snapshot.views.filter((known) => known.id !== view.id);
         if (kind === "closed") {
             this.frames.close(view.id);
+            this.share.viewClosed(view.id);
             this.closing.delete(view.id);
             const headers = { ...this.snapshot.headers };
             delete headers[view.id];
@@ -349,13 +370,37 @@ export class ClientRuntime {
             this.hooks?.showTab("activity");
             return;
         }
-        // The user clicked it: going to its Zone is what they asked for.
+        await this.asUser(() => this.run(this.open.openAlert(alert)));
+    }
+
+    /** The user clicked it: going to its Zone is what they asked for. */
+    private async asUser<T>(work: () => Promise<T>): Promise<T> {
         this.clicked += 1;
         try {
-            await this.run(this.open.openAlert(alert));
+            return await work();
         } finally {
             this.clicked -= 1;
         }
+    }
+
+    /** A shared link to one of the user's own Zones. */
+    async openShared(link: string) {
+        this.share.finish(false);
+        await this.asUser(() => this.openLink(link));
+    }
+
+    /** Where a share was saved: the file, or the folder of several. */
+    async openSaved({ save, items }: Share) {
+        const [path, more] = save?.paths ?? [];
+        if (!save || !path) return;
+        const file = items.find((item) => item.kind === "file");
+        await this.asUser(() =>
+            more
+                ? this.openApp(save.zone, "files", `/?path=${encodeURIComponent(path.slice(0, path.lastIndexOf("/")))}`)
+                : this.run(this.open.openContent(save.zone, { source: { kind: "cyfs-path", path: `cyfs://${path}` } }, "default", {
+                      hints: { name: path.slice(path.lastIndexOf("/") + 1), ...(file ? { mime: file.mime, size: file.size } : {}) },
+                  }))
+        );
     }
 
     /** Whether what is being opened was asked for in the client itself. */

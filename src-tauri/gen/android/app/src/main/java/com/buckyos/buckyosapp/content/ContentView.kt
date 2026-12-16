@@ -120,6 +120,11 @@ class ContentView(
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
       !NativeBridge.onNavigate(id, request.url.toString(), request.isForMainFrame, false)
 
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+      val shared = request.url.encodedPath.orEmpty().startsWith(Shares.PATH) && isInZone(request.url.host)
+      return if (shared) activity.shares.answer(id, request) else null
+    }
+
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
       locationRequest++
       failed = false

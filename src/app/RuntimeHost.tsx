@@ -18,6 +18,7 @@ import { useRuntime } from "../features/content/useRuntime";
 import { showFeed } from "../features/feed/mobileFeed";
 import { useMusicHost } from "../features/music/useMusic";
 import { appName, findApp } from "../features/apps/catalog";
+import { savedText, SharePanel } from "../features/share/SharePanel";
 import { notifySettings, notifyPermission, setNotifyEnabled, setNotifyLabels } from "../features/notify/api";
 import { reconnectZone } from "../features/zone/api";
 import { onLineBack } from "../features/zone/lineEvents";
@@ -166,6 +167,7 @@ export const RuntimeHost: React.FC = () => {
 
     return (
         <>
+            {runtime.share.current ? <SharePanel key={runtime.share.current.id} share={runtime.share.current} /> : null}
             {owner ? <ResetOwnerPasswordDialog key={owner.did} zone={owner} onClose={() => clientRuntime.dismissReset()} /> : null}
             {signInZone ? <SignInDialog key={signInZone.did} zone={signInZone} onClose={() => clientRuntime.askSignIn(null)} /> : null}
             <ConfirmHost />
@@ -176,6 +178,30 @@ export const RuntimeHost: React.FC = () => {
                         {failureText(t, runtime.failure, { zone: failureZone ? zoneTitle(failureZone) : "", app: failureApp })}
                     </Toast>
                 ) : null}
+                {runtime.share.saved.map((share) => {
+                    const zone = zones.find((candidate) => candidate.did === share.save?.zone);
+                    return (
+                        <Toast
+                            key={share.id}
+                            tone="ok"
+                            onClose={() => clientRuntime.share.tellSaved(share.id)}
+                            action={
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                        clientRuntime.share.tellSaved(share.id);
+                                        void clientRuntime.openSaved(share);
+                                    }}
+                                >
+                                    {t("share.open")}
+                                </Button>
+                            }
+                        >
+                            {savedText(t, share, zone ? zoneTitle(zone) : "")}
+                        </Toast>
+                    );
+                })}
                 {runtime.download ? (
                     <Toast
                         key={runtime.download.at}

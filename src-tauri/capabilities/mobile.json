@@ -16,6 +16,10 @@
     "allow-native-status",
     "allow-native-open-settings",
     "allow-native-share",
+    "allow-share-give",
+    "allow-share-drop",
+    "allow-share-save",
+    "allow-share-stop",
     "allow-audio-status",
     "allow-audio-hold"
   ]

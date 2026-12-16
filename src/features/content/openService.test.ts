@@ -4,6 +4,7 @@ import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
 import type { ZoneView } from "../zone/types";
 import { OpenService, type OpenServiceOptions } from "./openService";
 import { OpenError, type OpenViewRequest, type ViewInfo } from "./types";
+import type { ShareTarget } from "../share/targets";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const registry = vi.hoisted(() => ({ handlers: {} as Record<string, unknown> }));
@@ -94,6 +95,7 @@ function service(patch: Partial<OpenServiceOptions> = {}) {
         }),
         focusView: vi.fn(async (id: string) => views.find((view) => view.id === id)!),
         sendOpen: vi.fn(async () => "refused" as const),
+        sendShare: vi.fn(async () => "accepted" as const),
         setLaunch: vi.fn(),
         choose: vi.fn(async () => null),
         readCatalog: async (zone) => buildCatalog(zone, zone.did === bob.did ? (installed as any) : [], system, { formFactor: "desktop", isAdmin: false }),
@@ -416,5 +418,63 @@ describe("workspace views", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(findApp(open.cachedCatalog(bob)!, a)).toBeUndefined();
         expect(findApp(open.cachedCatalog(bob)!, b)).toBeDefined();
+    });
+});
+
+describe("shares", () => {
+    const message = { requestId: "request-1", handlerId: "share-message", items: [{ kind: "text" as const, text: "hi" }] };
+    const catalog = buildCatalog(bob, installed as any, system, { formFactor: "desktop", isAdmin: false });
+    const target = (app: string, patch: Partial<ShareTarget> = {}): ShareTarget => ({
+        key: `k#${app}`, handlerId: "share", app: findApp(catalog, app) ?? null, specificity: 1, priority: 1, ...patch,
+    });
+
+    it("open the app and wait for its page", async () => {
+        const open = service();
+        const view = await open.share(bob.did, target("wiki", { path: "/share" }), message);
+        expect(opened[0].url).toBe("https://wiki.bob.example/share");
+        expect(options.sendShare).toHaveBeenCalledWith(view.id, message, undefined);
+    });
+
+    it("go to the window used last without moving it, then bring it to the front", async () => {
+        const open = service();
+        await open.open({ zone: bob.did, app: "messagehub", path: "/?entityId=x" });
+        const view = await open.share(bob.did, target("messagehub"), message);
+        expect(opened).toHaveLength(1);
+        expect(options.sendShare).toHaveBeenCalledWith(view.id, message, undefined);
+        expect(options.focusView).toHaveBeenLastCalledWith(view.id);
+    });
+
+    it("go to the page for shares when an app shows another one", async () => {
+        const sendShare = vi.fn(async (_view: string, _message: unknown, nextPage?: boolean) => (nextPage ? ("accepted" as const) : ("unsupported" as const)));
+        const open = service({ sendShare });
+        await open.open({ zone: bob.did, app: "wiki", path: "/page" });
+        const view = await open.share(bob.did, target("wiki", { path: "/share" }), message);
+        expect(sendShare.mock.calls.map((call) => call[2])).toEqual([undefined, true]);
+        expect(options.focusView).toHaveBeenLastCalledWith(view.id, "https://wiki.bob.example/share");
+    });
+
+    it("say that a system app takes none yet, and that one was refused", async () => {
+        const sendShare = vi.fn(async () => "unsupported" as "unsupported" | "refused");
+        const open = service({ sendShare });
+        await open.open({ zone: bob.did, app: "messagehub" });
+        await expect(open.share(bob.did, target("messagehub"), message)).rejects.toMatchObject({ reason: "no_share", app: "messagehub" });
+        sendShare.mockResolvedValue("refused");
+        await expect(open.share(bob.did, target("messagehub"), message)).rejects.toMatchObject({ reason: "failed" });
+    });
+
+    it("make another window of an app that wants one for each", async () => {
+        const open = service();
+        await open.open({ zone: bob.did, app: "notes" });
+        await open.share(bob.did, target("notes", { path: "/share", newWindow: true }), message);
+        expect(opened).toHaveLength(2);
+        await open.share(bob.did, target("notes", { path: "/share" }), message);
+        expect(opened).toHaveLength(2);
+    });
+
+    it("stay in the panel when the user does not go to the other Zone", async () => {
+        const open = service({ enterZone: async () => false });
+        await expect(open.share(bob.did, target("messagehub"), message)).rejects.toMatchObject({ reason: "canceled" });
+        expect(opened).toHaveLength(0);
+        expect(options.sendShare).not.toHaveBeenCalled();
     });
 });

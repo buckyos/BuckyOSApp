@@ -4,6 +4,7 @@
 mod android;
 #[cfg(target_os = "ios")]
 mod ios;
+pub mod share;
 mod views;
 
 #[cfg(target_os = "android")]

@@ -13,7 +13,7 @@ use tauri::plugin::{PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, Url, Wry};
 use tauri_plugin_opener::OpenerExt;
 
-use super::{platform, ActivationView, Layout, MobileView, MobileViewChanged, NativeStatus, Overlay, Rect, ViewStatus, ACTIVATION_CLOSED_EVENT, ACTIVATION_FAILED_EVENT};
+use super::{platform, share, ActivationView, Layout, MobileView, MobileViewChanged, NativeStatus, Overlay, Rect, ViewStatus, ACTIVATION_CLOSED_EVENT, ACTIVATION_FAILED_EVENT};
 use crate::content::bridge::{self, BridgeError, Caller, Env};
 use crate::content::policy::{self, Navigation, ViewPlace};
 use crate::content::shelf::{page_path, profile_name, to_discard, Shelved, MAX_KEPT};
@@ -646,6 +646,9 @@ pub fn on_event(text: &str) {
     let kind = string("kind");
     if platform::own_event(&kind, &event) {
         return;
+    }
+    if kind == "share" {
+        return share::received(event);
     }
     let Some(app) = app() else { return };
     let id = string("view");

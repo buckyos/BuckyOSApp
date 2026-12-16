@@ -203,4 +203,51 @@ describe("frame hosts", () => {
         await delivered();
         expect(reached).toEqual(["frame.init", "insets 0", "insets 166"]);
     });
+
+    describe("shares", () => {
+        const share = { requestId: "request-1", handlerId: "share-message", items: [{ kind: "text" as const, text: "hi" }] };
+        const takes = (message: ReturnType<typeof setup>["message"]) => message("frame.hello", { nonce: "n1", appCapabilities: ["share"] });
+
+        it("wait for a page that has not started, and end when it says so", async () => {
+            const onShareEnd = vi.fn();
+            const { hosts, sent, message } = setup({ onShareEnd });
+            expect(await hosts.share(view.id, share)).toBe("accepted");
+            takes(message);
+            expect(sent[0].payload.payload.share).toEqual(share);
+            message("share.result", { requestId: "request-1", status: "done" });
+            expect(onShareEnd).toHaveBeenCalledWith(view, "request-1", "done");
+            hosts.reset(view.id);
+            takes(message);
+            await delivered();
+            expect(sent.at(-1)?.payload.payload.share).toBeUndefined();
+        });
+
+        it("go to the open page, which may refuse them", async () => {
+            const { hosts, sent, message } = setup();
+            takes(message);
+            const answer = async (accepted: boolean) => {
+                const asked = hosts.share(view.id, share);
+                await vi.waitFor(() => expect(sent.at(-1)?.payload.type).toBe("frame.share"));
+                message("frame.shareResult", { accepted }, { replyTo: sent.at(-1)!.payload.id });
+                sent.push({ view: "", event: "", payload: { type: "", payload: null } });
+                return asked;
+            };
+            expect(await answer(true)).toBe("accepted");
+            expect(await answer(false)).toBe("refused");
+        });
+
+        it("are not sent to a page that takes none; its next page may", async () => {
+            const onShareEnd = vi.fn();
+            const { hosts, sent, message, hello } = setup({ onShareEnd });
+            hello();
+            expect(await hosts.share(view.id, share)).toBe("unsupported");
+            expect(await hosts.share(view.id, share, true)).toBe("accepted");
+            takes(message);
+            await delivered();
+            expect(sent.at(-1)?.payload).toMatchObject({ type: "frame.init", payload: { share } });
+            hosts.reset(view.id);
+            hello();
+            expect(onShareEnd).toHaveBeenCalledWith(view, "request-1", "unsupported");
+        });
+    });
 });

@@ -10,8 +10,18 @@ import {
     workspaceIdFromAppId,
     type WorkspaceApp,
     type WorkspaceAppItem,
+    type WorkspaceShareTarget,
     type WorkspaceTarget,
 } from "@buckyos-desktop/workspaceApps.ts";
+
+/** What can be shared with a workspace from other apps of the device. */
+export interface WorkspaceShare {
+    targets: WorkspaceShareTarget[];
+    /** Its title without what keeps two of the same apart. */
+    title: string;
+    owner: string | null;
+    openedAt: number;
+}
 
 export interface AppEntry {
     /** `OpenAppRequest.app`. */
@@ -23,6 +33,7 @@ export interface AppEntry {
     icon: string | null;
     workspace?: WorkspaceTarget;
     workspaceColor?: string;
+    share?: WorkspaceShare;
     fallbackIcon?: string | null;
     /** The page opened without a path. */
     home: string;
@@ -41,10 +52,13 @@ export interface AppCatalog {
     readAt: number;
     reservedWorkspaceIds?: ReadonlySet<string>;
     unavailableZones?: number;
+    /** Why workspaces of this Zone may be missing from `entries`. */
+    workspaces?: "loading" | "failed";
 }
 
 interface WorkspaceDirectory {
     local?: WorkspaceAppItem[];
+    localFailed?: boolean;
     joined?: WorkspaceAppItem[];
     unavailableZones?: number;
 }
@@ -142,8 +156,12 @@ function workspaceEntry(parent: AppEntry, app: WorkspaceApp): AppEntry {
     const localCover = !workspace.zoneHost && cover?.workspace_id === workspace.workspaceId
         && typeof cover.object_id === "string" && /^[a-zA-Z0-9_:-]+$/.test(cover.object_id)
         ? `https://${parent.host}/kapi/aiworkspace/repr/${workspace.workspaceId}/${cover.object_id}?edge=320` : null;
+    const targets = workspace.zoneHost || !Array.isArray(item.share_targets) ? [] : item.share_targets;
     return {
         id, instance: id, names: {}, name: app.title, workspace, workspaceColor: app.color,
+        ...(targets.length > 0 ? {
+            share: { targets, title: item.title.trim() || id, owner: item.owner_principal ?? null, openedAt: Date.parse(item.opened_at ?? "") || 0 },
+        } : {}),
         icon: preview ?? localCover,
         fallbackIcon: parent.icon,
         home: "/", host: workspace.zoneHost ? id : `${id}.${parent.host}`,
@@ -160,7 +178,19 @@ function withWorkspaces(base: AppCatalog, directory: WorkspaceDirectory): AppCat
     if (!parent) return base;
     const joined = directory.joined?.filter((item) => normalizeZoneHost(item?.zone_host ?? "") !== base.zoneHost) ?? [];
     const apps = workspaceApps(directory.local ?? [], joined, base.reservedWorkspaceIds ?? []);
-    return { ...base, entries: [...base.entries, ...apps.map((app) => workspaceEntry(parent, app))], unavailableZones: directory.unavailableZones };
+    return {
+        ...base,
+        entries: [...base.entries, ...apps.map((app) => workspaceEntry(parent, app))],
+        unavailableZones: directory.unavailableZones,
+        workspaces: directory.local ? undefined : directory.localFailed ? "failed" : "loading",
+    };
+}
+
+/** Until a catalog that was read again knows its workspaces, it has those of the one before. */
+export function keepWorkspaces(next: AppCatalog, before: AppCatalog | undefined): AppCatalog {
+    if (next.workspaces !== "loading" || !before) return next;
+    const kept = before.entries.filter((entry) => entry.workspace && !next.reservedWorkspaceIds?.has(entry.id));
+    return { ...next, entries: [...next.entries, ...kept] };
 }
 
 export function buildCatalog(
@@ -214,6 +244,8 @@ async function listWorkspaces(channel: ZoneChannel, directory: WorkspaceDirector
         } else if (Array.isArray(response.workspaces)) directory.local = response.workspaces;
     } catch {
         return;
+    } finally {
+        if (!joined) directory.localFailed = !directory.local;
     }
 }
 
@@ -242,7 +274,7 @@ export async function readCatalog(
     const snapshot = () => withWorkspaces(catalog, directory);
     if (defer) {
         defer({ local, joined, snapshot });
-        return catalog;
+        return snapshot();
     }
     await Promise.all([local, joined]);
     return snapshot();
