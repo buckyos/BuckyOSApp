@@ -138,14 +138,14 @@
     font-size: 16px;
 }
 
-.region-status {
+.field-status {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
 }
 
-.region-status .ui-button {
+.field-status .ui-button {
     flex: none;
 }
 

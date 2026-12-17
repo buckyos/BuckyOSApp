@@ -1,4 +1,5 @@
 import { sn } from "buckyos";
+import { snUsernameFormatError } from "@buckyos-desktop/snUsername.ts";
 import type { OwnerDocument } from "../features/did/types";
 import { getServiceEndpoints, setServiceEndpointsForTests } from "./endpoints";
 
@@ -30,6 +31,7 @@ export function snRegistrationErrorMessageKey(codeName: string): string | null {
 
 export type SnRegistrationErrorCode =
     | "invalid_params"
+    | "invalid_username"
     | "invalid_email"
     | "email_already_bound"
     | "username_already_exists"
@@ -199,14 +201,13 @@ export function setSnApiUrl(url: string): void {
 }
 
 export async function checkSnUsername(username: string): Promise<SnUsernameCheck> {
-    const normalized = username.trim().toLowerCase();
-    if (!normalized) {
+    if (snUsernameFormatError(username)) {
         return { valid: false, reason: "invalid_username", message: "", normalized_name: "" };
     }
     try {
-        return await (await client(SN_CHECK_TIMEOUT_MS, "sn_check_timeout")).checkUsername(normalized);
+        return await (await client(SN_CHECK_TIMEOUT_MS, "sn_check_timeout")).checkUsername(username);
     } catch (error) {
-        await logUsernameCheckFailure(normalized, error);
+        await logUsernameCheckFailure(username, error);
         translateClientError(error);
     }
 }

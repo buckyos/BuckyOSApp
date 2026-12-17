@@ -3,7 +3,12 @@ import MobileHeader from "../../components/ui/MobileHeader";
 import GradientButton from "../../components/ui/GradientButton";
 import { useI18n } from "../../i18n";
 import { checkSnActiveCode, checkSnUsername, isLocallyValidEmail } from "../../services/sn_client";
-import { isLocallyValidSnUsername, normalizeSnUsername } from "../../features/sn/snUsername";
+import {
+    scheduleSnUsernameCheck,
+    snUsernameField,
+    type SnUsernameAvailability,
+    type SnUsernameResult,
+} from "@buckyos-desktop/snUsername.ts";
 import type { RegistrationMaterial, RegistrationPhase } from "../../features/did/types";
 import { avatarDisplayUrl } from "../../features/did/ownerDocument";
 import { Button } from "../../components/ui/Button";
@@ -31,7 +36,7 @@ interface BindSnProps {
     setActiveCode: (value: string) => void;
     loading: boolean;
     error: string;
-    onSubmit: () => void;
+    onSubmit: () => Promise<SnUsernameResult | void>;
     onShowSnInfo: () => void;
 }
 
@@ -62,9 +67,9 @@ const ErrorHint: React.FC<{ message: string }> = ({ message }) => (
     </p>
 );
 
-const Field: React.FC<React.PropsWithChildren<{ label: string }>> = ({ label, children }) => (
+const Field: React.FC<React.PropsWithChildren<{ label: string; htmlFor?: string }>> = ({ label, htmlFor, children }) => (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <label style={{ fontSize: 14, color: "var(--muted-text)" }}>{label}</label>
+        <label htmlFor={htmlFor} style={{ fontSize: 14, color: "var(--muted-text)" }}>{label}</label>
         {children}
     </div>
 );
@@ -93,11 +98,11 @@ const BindSn: React.FC<BindSnProps> = ({
     onShowSnInfo,
 }) => {
     const { t } = useI18n();
-    const [nameValid, setNameValid] = React.useState<boolean | null>(null);
+    const [nameResult, setNameResult] = React.useState<SnUsernameAvailability | null>(null);
+    const nameField = snUsernameField(snName, nameResult);
+    const nameInput = React.useRef<HTMLInputElement>(null);
     const [activeCodeValid, setActiveCodeValid] = React.useState<boolean | null>(null);
-    const [checkingName, setCheckingName] = React.useState(false);
     const [checkingCode, setCheckingCode] = React.useState(false);
-    const [usernameError, setUsernameError] = React.useState("");
     const [inviteError, setInviteError] = React.useState("");
     const [avatarOptions] = React.useState(() => [
         avatarSeed,
@@ -107,47 +112,18 @@ const BindSn: React.FC<BindSnProps> = ({
     ]);
 
     React.useEffect(() => {
-        const normalized = normalizeSnUsername(snName);
-        if (!normalized) {
-            setNameValid(null);
-            setUsernameError("");
-            return;
+        if (nameField.checking) {
+            return scheduleSnUsernameCheck(snName, 500, checkSnUsername, setNameResult);
         }
-        if (!isLocallyValidSnUsername(normalized)) {
-            setNameValid(null);
-            setUsernameError(t("sn.username_format_hint"));
-            return;
+    }, [snName, nameField.checking]);
+
+    const submit = async () => {
+        const rejection = await onSubmit();
+        if (rejection) {
+            setNameResult({ name: snName, result: rejection });
+            nameInput.current?.scrollIntoView({ block: "center" });
         }
-
-        setUsernameError("");
-        setCheckingName(true);
-        const timer = setTimeout(async () => {
-            try {
-                const result = await checkSnUsername(normalized);
-                if (!result.valid && result.reason === "invalid_username") {
-                    // 长度等规则由服务器判定（白名单里的短名字可以注册），不合规时仍显示命名规则。
-                    setNameValid(null);
-                    setUsernameError(t("sn.username_format_hint"));
-                    return;
-                }
-                setNameValid(result.valid);
-                if (result.valid && result.normalized_name && result.normalized_name !== snName) {
-                    setSnName(result.normalized_name);
-                }
-            } catch (err) {
-                setNameValid(null);
-                const message = err instanceof Error ? err.message : String(err);
-                setUsernameError(message === "sn_check_timeout" ? t("sn.error.check_timeout") : t("sn.error.check_username_failed"));
-            } finally {
-                setCheckingName(false);
-            }
-        }, 500);
-
-        return () => {
-            clearTimeout(timer);
-            setCheckingName(false);
-        };
-    }, [snName, setSnName, t]);
+    };
 
     React.useEffect(() => {
         const code = activeCode.trim();
@@ -198,10 +174,15 @@ const BindSn: React.FC<BindSnProps> = ({
             ? t("sn.region_nearest", { region: describeRegion(region.result.region) })
             : t("sn.region_unmeasured");
 
+    const nameHint =
+        nameField.status === "check_timeout" ? t("sn.error.check_timeout")
+        : nameField.status === "check_failed" ? t("sn.error.check_username_failed")
+        : nameField.status === "bns_taken" ? t("sn.error.bns_name_already_exists")
+        : t(`sn.username_${nameField.status}`, { username: snName });
     const trimmedEmail = email.trim();
     const canSubmit =
         !loading &&
-        nameValid === true &&
+        nameField.status === "ok" &&
         activeCodeValid === true &&
         fullName.trim().length > 0 &&
         isLocallyValidEmail(trimmedEmail) &&
@@ -239,28 +220,40 @@ const BindSn: React.FC<BindSnProps> = ({
             <div className="page-content identity-form">
                 <p className="identity-form-intro">{t("sn.identity_subtitle")}</p>
 
-                <Field label={t("sn.username_label")}>
+                <Field label={t("sn.username_label")} htmlFor="sn-username">
                     <input
+                        id="sn-username"
+                        ref={nameInput}
                         type="text"
                         value={snName}
-                        onChange={(event) => setSnName(event.target.value.toLowerCase())}
+                        onChange={(event) => {
+                            setSnName(event.target.value);
+                            setNameResult(null);
+                        }}
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        aria-invalid={nameField.invalid}
+                        aria-describedby="sn-username-hint"
                         placeholder={t("sn.username_placeholder")}
                         disabled={loading}
+                        required
                     />
-                    {checkingName ? (
-                        <p className="field-hint">{t("sn.username_checking")}</p>
-                    ) : nameValid === true ? (
-                        <p
-                            className="field-success"
-                            style={{ overflowWrap: "anywhere", wordBreak: "break-word", lineHeight: 1.6 }}
-                        >
-                            {t("sn.username_ok", { username: normalizeSnUsername(snName) })}
-                        </p>
-                    ) : nameValid === false ? (
-                        <ErrorHint message={t("sn.username_taken")} />
-                    ) : usernameError ? (
-                        <ErrorHint message={usernameError} />
-                    ) : null}
+                    <div id="sn-username-hint" aria-live="polite">
+                        {nameField.invalid ? (
+                            <div className="field-status">
+                                <ErrorHint message={nameHint} />
+                                {nameField.canRetry ? (
+                                    <Button size="sm" variant="ghost" onClick={() => setNameResult(null)}>{t("sn.retry")}</Button>
+                                ) : null}
+                            </div>
+                        ) : nameField.status === "ok" ? (
+                            <p className="field-success" style={{ overflowWrap: "anywhere" }}>{nameHint}</p>
+                        ) : (
+                            <p className="field-hint">{nameHint}</p>
+                        )}
+                    </div>
                 </Field>
 
                 <Field label={t("sn.full_name_label")}>
@@ -358,7 +351,7 @@ const BindSn: React.FC<BindSnProps> = ({
                             ))}
                         </Select>
                     </div>
-                    <div className="region-status">
+                    <div className="field-status">
                         <p className="field-hint" role="status">{regionStatus}</p>
                         {region.running ? null : (
                             <Button size="sm" variant="ghost" onClick={() => region.measure(true)} disabled={loading}>
@@ -394,7 +387,7 @@ const BindSn: React.FC<BindSnProps> = ({
             </div>
 
             <div className="actions page-content">
-                <GradientButton onClick={onSubmit} disabled={!canSubmit}>
+                <GradientButton onClick={submit} disabled={!canSubmit}>
                     {t("sn.register_identity_confirm")}
                 </GradientButton>
             </div>

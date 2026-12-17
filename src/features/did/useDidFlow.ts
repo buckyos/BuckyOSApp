@@ -25,7 +25,12 @@ import {
 import { findBnsIdentitiesForMaterial } from "../../services/bns_client";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useDidContext } from "./DidContext";
-import { isLocallyValidSnUsername, normalizeSnUsername } from "../sn/snUsername";
+import {
+    checkRegistrationUsername,
+    snUsernameFormatError,
+    snUsernameRejection,
+    type SnUsernameResult,
+} from "@buckyos-desktop/snUsername.ts";
 import { AUTO_REGION } from "../sn/snRegion";
 import { useSnRegion } from "../sn/useSnRegion";
 import {
@@ -178,17 +183,18 @@ export function useDidFlow() {
         return attempt;
     };
 
-    const handleBindSnAndCreateDid = async () => {
+    const handleBindSnAndCreateDid = async (): Promise<SnUsernameResult | void> => {
         if (mnemonic.join(" ") !== confirmedMnemonic.join(" ")) {
             setError(t("common.error.mnemonic_mismatch"));
             return;
         }
 
-        const requestedName = normalizeSnUsername(snName);
+        const normalizedName = snName;
         const trimmedFullName = fullName.trim();
         const normalizedEmail = email.trim();
-        if (!isLocallyValidSnUsername(requestedName)) {
-            setError(t("sn.username_format_hint"));
+        const nameError = snUsernameFormatError(normalizedName);
+        if (nameError) {
+            setError(t(`sn.username_${nameError}`));
             return;
         }
         if (!trimmedFullName) {
@@ -217,32 +223,31 @@ export function useDidFlow() {
         setRegistrationPhase("preparing");
 
         try {
-            const [usernameCheck, activeCodeValid, initialMaterial] = await Promise.all([
-                checkSnUsername(requestedName),
+            const [usernameCheck, activeCodeValid, material] = await Promise.all([
+                checkRegistrationUsername(normalizedName, checkSnUsername),
                 checkSnActiveCode(activeCode.trim()),
                 invoke<RegistrationMaterial>("derive_registration_material", {
                     mnemonicWords: mnemonic,
-                    normalizedName: requestedName,
+                    normalizedName,
                 }),
             ]);
 
             const existingAttempt = registrationAttemptRef.current;
             const isIdempotentRetry = Boolean(
                 existingAttempt &&
-                    existingAttempt.material.normalized_name === requestedName &&
+                    existingAttempt.material.normalized_name === normalizedName &&
                     existingAttempt.fingerprint ===
                         registrationFingerprint(
-                            requestedName,
+                            normalizedName,
                             trimmedFullName,
                             normalizedEmail,
                             avatarSeed,
                             existingAttempt.material
                         )
             );
-            if (!usernameCheck.valid && !isIdempotentRetry) {
-                setError(t("sn.username_taken"));
+            if (usernameCheck !== "ok" && !(isIdempotentRetry && usernameCheck === "taken")) {
                 setRegistrationPhase("failed");
-                return;
+                return usernameCheck;
             }
             if (!activeCodeValid && !isIdempotentRetry) {
                 setError(t("sn.invite_bad"));
@@ -250,16 +255,6 @@ export function useDidFlow() {
                 return;
             }
 
-            const normalizedName = isIdempotentRetry
-                ? requestedName
-                : usernameCheck.normalized_name.trim().toLowerCase();
-            const material =
-                normalizedName === initialMaterial.normalized_name
-                    ? initialMaterial
-                    : await invoke<RegistrationMaterial>("derive_registration_material", {
-                          mnemonicWords: mnemonic,
-                          normalizedName,
-                      });
             setRegistrationMaterial(material);
             const attempt = getRegistrationAttempt(
                 normalizedName,
@@ -298,6 +293,8 @@ export function useDidFlow() {
             const { code, message } = parseCommandError(err);
             let translated: string;
             if (err instanceof SnServiceError) {
+                const rejection = snUsernameRejection(err.codeName, err.message);
+                if (rejection) return rejection;
                 const messageKey = snRegistrationErrorMessageKey(err.codeName);
                 translated = messageKey
                     ? t(messageKey)
