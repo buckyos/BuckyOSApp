@@ -66,6 +66,7 @@ targets:
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
       groups: [app]
     dependencies:
+      - target: ShareExtension
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
@@ -84,3 +85,16 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+    settings:
+      base:
+        PRODUCT_NAME: BuckyOSShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.buckyos.buckyosapp.share
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        ARCHS: [arm64]
+        TARGETED_DEVICE_FAMILY: "1"

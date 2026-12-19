@@ -1,6 +1,6 @@
-//! What the user shares with the client from another app of the phone. Only Android hands such things over
-//! (`Shares.kt`): it copies the files and tells how far it is; here they wait for the local page, and are written to a
-//! Zone when the user wants that.
+//! What the user shares with the client from another app of the phone. The native side (`Shares.kt`, `Shares.swift`)
+//! copies the files and tells how far it is; here they wait for the local page, and are written to a Zone when the user
+//! wants that.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -72,6 +72,16 @@ pub(super) fn received(event: Value) {
     if let Some(old) = replaced {
         spawn(async move { forget(&old).await });
     }
+}
+
+/// The share extension of iOS opens the client with this address. It names nothing: what was shared is in a folder only
+/// the two of them reach, so anyone else who opens it makes the client look there, and no more.
+#[cfg(target_os = "ios")]
+pub const RECEIVED: &str = "buckyos://share.received";
+
+#[cfg(target_os = "ios")]
+pub fn look() {
+    spawn(async { tell("takeShares", json!({})).await });
 }
 
 /// The local page listens now; it gets the share that came before.

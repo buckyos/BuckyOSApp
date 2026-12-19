@@ -6,9 +6,18 @@ struct Labels {
   private static let file = "native-labels.json"
   private let values: [String: Any]
 
-  static func load() -> Labels {
+  private static var path: URL? {
     let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-    let path = folder?.appendingPathComponent(Bundle.main.bundleIdentifier ?? "").appendingPathComponent(file)
+    return folder?.appendingPathComponent(Bundle.main.bundleIdentifier ?? "").appendingPathComponent(file)
+  }
+
+  /// The share extension has texts of its own, and does not reach the client's folder.
+  static func give(to group: URL?) {
+    guard let group, let data = path.flatMap({ try? Data(contentsOf: $0) }) else { return }
+    try? data.write(to: group.appendingPathComponent("labels.json"), options: .atomic)
+  }
+
+  static func load() -> Labels {
     let values = path.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     return Labels(values: values ?? [:])
   }

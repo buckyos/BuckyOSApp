@@ -3,12 +3,12 @@
 BUCKYOS_SIM=<udid> python3 test/mobile/container.py [section …]
 BUCKYOS_ADB=<serial> python3 test/mobile/container.py [section …]
 """
-import http.server, json, os, socket, sys, tempfile, threading, time
-from client import APP, HOME, IOS, LOCAL, Client, adb, check, failed
+import hashlib, http.server, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time, uuid
+from client import APP, HOME, IOS, LOCAL, UDID, Client, adb, check, failed
 
 c = Client()
 ZONE = os.environ.get("BUCKYOS_TEST_ZONE_HOST", "test.buckyos.io")
-FILES, EDITOR, WORKSPACE = "app/files", f"text-editor.{ZONE}", f"{ZONE}/workspace"
+FILES, EDITOR, WORKSPACE, MESSAGES = "app/files", f"text-editor.{ZONE}", f"{ZONE}/workspace", f"{ZONE}/messagehub"
 
 
 def files():
@@ -95,6 +95,7 @@ def section_crash():
 def section_local_crash():
     """iOS ends the local pages' process in the background when memory runs short; Android ends the whole client with it."""
     if not IOS: return
+    files()
     before = set(c.views())
     hang = "(setTimeout(() => { const t = Date.now(); while (Date.now() - t < 15000) {} }, 100), true)"
     c.main(hang); time.sleep(1.5)
@@ -103,6 +104,13 @@ def section_local_crash():
     c.wait(lambda: c.main("document.readyState") == "complete" and c.main("typeof window.__TAURI_INTERNALS__") == "object", 20, "the local pages again")
     check("the local pages load again by themselves", True)
     check("the views stay", set(c.views()) == before, f"{before} → {set(c.views())}")
+    # Their pages said hello to the local pages before these and do not repeat it: Home could ask for nothing any more.
+    c.wait(lambda: c.main("document.querySelector('[data-testid=tab-header-desktop] [data-testid=header-search-button]') !== null"), 10, "Home's search button")
+    check("Home has its search button again", True)
+    c.wait(lambda: c.js(HOME, "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--buckyos-inset-top')) > 50"), 5, "what covers Home")
+    check("and knows what covers it", True)
+    files()
+    check("and its icons open apps", True)
 
 
 def section_windows():
@@ -220,7 +228,8 @@ def section_leaks():
         ("a location from a new frame", lambda: c.js(FILES, "(() => { const f = document.createElement('iframe'); document.body.append(f); f.contentWindow.navigator.geolocation.getCurrentPosition(() => 1, () => 1); return true })()")),
     ]:
         view = files(); act(); c.invoke("content_close", id=view); time.sleep(3)
-        left = [url for url in c.urls() if not url.startswith(LOCAL)]
+        # Home stays.
+        left = [url for url in c.urls() if not url.startswith(LOCAL) and url != f"https://{ZONE}/"]
         check(f"a closed view is gone ({name})", left == [], left)
         if left: c.restart()
 
@@ -246,15 +255,79 @@ def section_activation():
     check("closed", not any(origin in url for url in c.urls()))
 
 
+def share_ios(panel, targets, pick):
+    """As the share extension does it: the folder of the group, then its address."""
+    def share(text=None, title=None, files=(), open=True):
+        group = subprocess.check_output(["xcrun", "simctl", "get_app_container", UDID, APP, "groups"], text=True).split()[1]
+        shutil.rmtree(f"{group}/share", ignore_errors=True)
+        share, folder = uuid.uuid4().hex, f"{group}/share/new"
+        os.makedirs(folder)
+        for n, (_, _, data) in enumerate(files): pathlib.Path(folder, str(n)).write_bytes(data)
+        given = {"title": title, "text": text, "files": [{"name": name, "mime": mime, "size": len(data)} for name, mime, data in files]}
+        pathlib.Path(folder, "share.json").write_text(json.dumps({key: value for key, value in given.items() if value is not None}))
+        os.rename(folder, f"{group}/share/{share}")
+        if open: subprocess.run(["xcrun", "simctl", "openurl", UDID, "buckyos://share.received"], check=True)
+        return share
+    data = subprocess.check_output(["xcrun", "simctl", "get_app_container", UDID, APP, "data"], text=True).strip()
+    own = lambda share: os.path.exists(data + "/Library/Caches/share/" + share)
+    def back(share):
+        c.main("(document.querySelector('[data-testid=share-panel]').parentElement.click(), true)")
+        c.wait(lambda: panel() is None, 5, "the panel closed")
+        c.wait(lambda: not own(share), 5, "its copy gone")
+    link = share("https://maps.app.goo.gl/abc123", "Machu Picchu")
+    c.wait(targets, 20, "the targets")
+    check("a place is known by its link", "Machu Picchu" in panel(), panel())
+    check("a message and a post take it", {"system#share-message", "system#share-post"} <= set(targets()), targets())
+    back(link)
+    own_link = share(f"https://{ZONE}/workspace")
+    c.wait(targets, 20, "the targets")
+    check("an address of the Zone opens as well", c.main("document.querySelector('[data-testid=share-open-link]') !== null"))
+    back(own_link)
+    # More than one piece, and one that ends where a piece does.
+    files = [("a.bin", "application/octet-stream", os.urandom(4_000_001)), ("b.txt", "text/plain", b"hello"), ("c.bin", "application/octet-stream", os.urandom(3 * 512 * 1024)), ("d.bin", "application/octet-stream", b"")]
+    given = share(files=files)
+    c.wait(targets, 20, "the targets")
+    check("files can be kept as well", "system#share-save" in targets(), targets())
+    pick("system#share-message")
+    c.wait(lambda: panel() is None, 30, "the app")
+    view = next(v for v in c.views().values() if v["app"] == "messagehub")
+    read = lambda path, page=MESSAGES: c.js(page, f"fetch('/.buckyos/share/{path}').then(async (r) => [r.status, r.ok ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', await r.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('') : ''])")
+    got = [c.wait(lambda: read(f"{given}/{n}"), 20, "a file") for n in range(len(files))]
+    check("the page reads the files as they are", got == [[200, hashlib.sha256(data).hexdigest()] for _, _, data in files], got)
+    check("and no others", [read(path)[0] for path in (f"{given}/4", f"{given}/-1", f"{given}/0/0", f"{given}/share.json", "0" * 32 + "/0")] == [404] * 5)
+    check("other addresses load as before", c.js(MESSAGES, "fetch(location.href).then((r) => r.status)") == 200)
+    files_page = c.open("文件", "files")["id"]
+    check("another window does not read them", read(f"{given}/1", FILES)[0] == 404)
+    c.invoke("content_close", id=view["id"])
+    c.wait(lambda: not own(given), 10, "the copies gone")
+    check("they are gone with the window", True)
+    c.wait(lambda: not any(MESSAGES in url and not url.startswith(LOCAL) for url in c.urls()), 10, "the page gone")
+    check("and so is its page", True)
+    c.invoke("content_close", id=files_page)
+    # Opened by hand, the client finds what the extension could not bring it to.
+    subprocess.run(["xcrun", "simctl", "terminate", UDID, APP], capture_output=True)
+    last = share("found at the start", open=False)
+    c.restart()
+    c.wait(lambda: "found at the start" in (panel() or ""), 30, "the share")
+    check("a share waits for the client to start", True)
+    back(last)
+    subprocess.run(["xcrun", "simctl", "launch", UDID, "com.apple.Preferences"], capture_output=True, check=True); time.sleep(2)
+    last = share("found on the way back", open=False)
+    subprocess.run(["xcrun", "simctl", "launch", UDID, APP], capture_output=True, check=True)
+    c.wait(lambda: "found on the way back" in (panel() or ""), 20, "the share")
+    check("and for the client to come back", True)
+    back(last)
+
+
 def section_share():
     """What other apps share with the client (buckyos notepads/share-target-todo.md)."""
-    if IOS: return
-    def share(what, flags=""):
-        adb("shell", f"am start {flags} -n {APP}/.MainActivity -a android.intent.action.SEND {what}")
-    text = lambda value: f"-t text/plain --es android.intent.extra.TEXT '{value}'"
     panel = lambda: c.main("document.querySelector('[data-testid=share-panel]')?.innerText ?? null")
     targets = lambda: c.main("[...document.querySelectorAll('[data-testid=share-targets] [data-target]')].map((b) => b.dataset.target)")
     pick = lambda key: c.main(f"(document.querySelector('[data-testid=share-targets] [data-target=\"{key}\"]').click(), true)", gesture=True)
+    if IOS: return share_ios(panel, targets, pick)
+    def share(what, flags=""):
+        adb("shell", f"am start {flags} -n {APP}/.MainActivity -a android.intent.action.SEND {what}")
+    text = lambda value: f"-t text/plain --es android.intent.extra.TEXT '{value}'"
     def back():
         adb("shell", "input keyevent 4")
         c.wait(lambda: panel() is None, 5, "the panel closed")
@@ -276,8 +349,8 @@ def section_share():
     share(text("hello"))
     c.wait(targets, 20, "the targets")
     pick("system#share-message")
-    c.wait(lambda: "hello" in c.js("messagehub", "document.body.innerText"), 30, "the page with what was shared")
-    check("a page has only the files of its own share", c.js("messagehub", "fetch('/.buckyos/share/00000000000000000000000000000000/0').then((r) => r.status)") == 404)
+    c.wait(lambda: "hello" in c.js(MESSAGES, "document.body.innerText"), 30, "the page with what was shared")
+    check("a page has only the files of its own share", c.js(MESSAGES, "fetch('/.buckyos/share/00000000000000000000000000000000/0').then((r) => r.status)") == 404)
 
 
 SECTIONS = {name[8:]: work for name, work in list(globals().items()) if name.startswith("section_")}

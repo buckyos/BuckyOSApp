@@ -260,6 +260,13 @@ scheme: buckyos
 
 后续如果增加 Universal Link，应让 Universal Link 也转换为同一个外部调用事件。
 
+系统分享同样是另一个入口，去处和交付与 §6.2 相同，只有接收不同：
+
+- 分享扩展（`src-tauri/gen/apple/ShareExtension/`，`com.buckyos.buckyosapp.share`）把内容拷到它和客户端共用的 App Group（`group.com.buckyos.buckyosapp`）的 `share/<id>/`，`share.json` 最后写，再打开 `buckyos://share.received`。扩展没有公开的办法拉起客户端，这一步借用响应链上的 `UIApplication`；不成时扩展提示用户自己打开 BuckyOS。
+- `buckyos://share.received` 只表示“去看一眼”，不带内容，不经过本协议，别的应用打开它也没有效果。客户端启动和回到前台时也会看一眼，所以拉不起来也不会丢。客户端还没取走的分享会被下一次分享替换。
+- WebKit 不让客户端代答 `https` 请求，所以 `/.buckyos/share/` 由 `Shares.swift` 注入的脚本在网页里回答，网页的写法不变。iOS 18.4 起文件直接从磁盘交给网页，更早的系统分段传。
+- iOS 的应用不能自己退到后台，`done` 之后由用户点左上角返回原来的应用；也得不到来源应用的名字。
+
 ### 6.4 桌面端
 
 桌面端需要注册系统协议：

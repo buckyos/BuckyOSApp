@@ -233,7 +233,13 @@ export class ClientRuntime {
         await on<string>("buckyos://tray-show", () => this.hooks?.showTab("activity"));
         await on<null>("app://quit-request", () => void this.quit());
         const views = await api.listViews().catch(() => []);
-        for (const view of views) this.onView("opened", view);
+        // Views are there already when this page was loaded again (iOS ended its process). Their pages said
+        // hello to the hosts before these and do not repeat it: their bridge does when it is asked to.
+        for (const view of views) {
+            this.onView("opened", view);
+            if (view.focused) this.frames.setFocused(view.id, true);
+            void api.emitToView(view.id, "frame.hello", null).catch(() => undefined);
+        }
         await invoke("deeplink_ready").catch(() => undefined);
     }
 

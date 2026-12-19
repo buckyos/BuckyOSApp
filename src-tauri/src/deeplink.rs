@@ -27,6 +27,10 @@ fn accepts(url: &str) -> bool {
 }
 
 pub fn open<R: Runtime>(app: &AppHandle<R>, url: &str) {
+    #[cfg(target_os = "ios")]
+    if url == crate::content::mobile::share::RECEIVED {
+        return crate::content::mobile::share::look();
+    }
     if !accepts(url) {
         log::info!("[deeplink] ignored a link");
         return;

@@ -778,6 +778,7 @@ export default {
         deny: "許可しない",
         mic_ask: "{{app}}（{{zone}}）がマイクの使用を求めています",
         location_ask: "{{app}}（{{zone}}）が地図に現在地を表示することを許可しますか？",
+        share_received: "受け取りました。BuckyOS を開いて続けてください。",
     },
     music: {
         title: "ミュージック",

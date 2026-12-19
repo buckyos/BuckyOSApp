@@ -32,6 +32,10 @@ final class ClientPlugin: Plugin {
   @objc public func status(_ invoke: Invoke) { run(invoke) { $0.status } }
   @objc public func openSettings(_ invoke: Invoke) { run(invoke) { $0.openSettings } }
   @objc public func share(_ invoke: Invoke) { run(invoke) { $0.share } }
+  @objc public func takeShares(_ invoke: Invoke) { run(invoke) { $0.takeShares } }
+  @objc public func giveShare(_ invoke: Invoke) { run(invoke) { $0.giveShare } }
+  @objc public func dropShare(_ invoke: Invoke) { run(invoke) { $0.dropShare } }
+  @objc public func labelsChanged(_ invoke: Invoke) { run(invoke) { $0.labelsChanged } }
   @objc public func playback(_ invoke: Invoke) { run(invoke) { $0.playback } }
   @objc public func record(_ invoke: Invoke) { run(invoke) { $0.record } }
 }
