@@ -141,12 +141,17 @@
     };
     if (!framed) {
         // Each new document is a new page to the client, and a page's frame client says hello only
-        // once. One the back-forward cache brings back is new to the client too, but does not say
-        // it again: the bridge says its hello once more for it.
+        // once. One the back-forward cache brings back is new to the client too, and the client's own
+        // page is new after a reload (it asks, with `frame.hello`), but the page does not say it again:
+        // the bridge says its hello once more for it.
         let hello = null;
+        const helloAgain = () => {
+            if (hello) callNative("frame.post", hello).catch(() => undefined);
+        };
         window.addEventListener("pageshow", (event) => {
-            if (event.persisted && hello) callNative("frame.post", hello).catch(() => undefined);
+            if (event.persisted) helloAgain();
         });
+        on("frame.hello", helloAgain);
         api.env = Object.freeze({ ...env, capabilities: Object.freeze([...(env.capabilities ?? [])]) });
         api.call = (name, payload) => {
             if (name === "frame.post" && payload?.type === "frame.hello") hello = payload;

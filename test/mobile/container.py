@@ -95,6 +95,7 @@ def section_crash():
 def section_local_crash():
     """iOS ends the local pages' process in the background when memory runs short; Android ends the whole client with it."""
     if not IOS: return
+    files()
     before = set(c.views())
     hang = "(setTimeout(() => { const t = Date.now(); while (Date.now() - t < 15000) {} }, 100), true)"
     c.main(hang); time.sleep(1.5)
@@ -103,6 +104,13 @@ def section_local_crash():
     c.wait(lambda: c.main("document.readyState") == "complete" and c.main("typeof window.__TAURI_INTERNALS__") == "object", 20, "the local pages again")
     check("the local pages load again by themselves", True)
     check("the views stay", set(c.views()) == before, f"{before} → {set(c.views())}")
+    # Their pages said hello to the local pages before these and do not repeat it: Home could ask for nothing any more.
+    c.wait(lambda: c.main("document.querySelector('[data-testid=tab-header-desktop] [data-testid=header-search-button]') !== null"), 10, "Home's search button")
+    check("Home has its search button again", True)
+    c.wait(lambda: c.js(HOME, "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--buckyos-inset-top')) > 50"), 5, "what covers Home")
+    check("and knows what covers it", True)
+    files()
+    check("and its icons open apps", True)
 
 
 def section_windows():
