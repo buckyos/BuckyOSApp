@@ -316,7 +316,8 @@ final class Client: NSObject {
         id: shape["id"] as? String ?? "", frame: rect(shape),
         radius: CGFloat((shape["radius"] as? NSNumber)?.doubleValue ?? 0))
     }
-    self.container?.overlay(modal: args["modal"] as? Bool ?? false, blocks: blocks, glass: glass)
+    let fade = args["fade"].flatMap { $0 is NSNull ? nil : rect($0) }
+    self.container?.overlay(modal: args["modal"] as? Bool ?? false, blocks: blocks, glass: glass, fade: fade)
     invoke.resolve()
   }
 

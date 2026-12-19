@@ -221,6 +221,7 @@ export class Overlays {
     private modals = 0;
     private elements = new Set<Measured>();
     private glasses = new Map<Rounded, string>();
+    private fades = new Set<Measured>();
     private told = "";
     private listening = false;
     /** Each message is numbered: the native side drops one that arrives after a newer one (the calls are
@@ -270,6 +271,17 @@ export class Overlays {
         };
     }
 
+    /** The ground of this page fading out over the top of the view, under the glass, while it shows. Drawn by this
+     * page it would lie on the glass instead. */
+    fade(element: Measured): () => void {
+        this.fades.add(element);
+        this.listen();
+        this.update();
+        return () => {
+            if (this.fades.delete(element)) this.update();
+        };
+    }
+
     /** After blocks moved, or came into or out of sight. */
     update(): void {
         const glass: GlassShape[] = [...this.glasses].flatMap(([element, id]) => {
@@ -277,7 +289,13 @@ export class Overlays {
             const rect = rectOf(element);
             return rect.width > 0 && rect.height > 0 ? [{ id, ...rect, radius: radiusOf(element) }] : [];
         });
-        const overlay = { modal: this.modals > 0, blocks: [...this.elements].filter(shown).map(rectOf), glass };
+        const fade = [...this.fades].find(shown);
+        const overlay = {
+            modal: this.modals > 0,
+            blocks: [...this.elements].filter(shown).map(rectOf),
+            glass,
+            ...(fade ? { fade: rectOf(fade) } : {}),
+        };
         const text = JSON.stringify(overlay);
         if (text === this.told) return;
         this.told = text;

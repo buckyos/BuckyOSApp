@@ -6,7 +6,8 @@
 // The left buttons share one capsule when there are two, the right ones always do; the title is centred.
 // `immersive` floats its controls (glass) over the content, which starts at the top of the screen; the
 // parts that take touches are kept from the content view below (`useBlock`), and over a content view on
-// iOS their glass is drawn natively under this page (`useGlass`). `standard` is one opaque block.
+// iOS their glass is drawn natively under this page (`useGlass`), and the fade under the glass (`useFade`).
+// `standard` is one opaque block.
 import React from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, CircleMinus, Ellipsis, Globe, Lock, PanelLeft, Search, X } from "lucide-react";
 import type { HeaderAction, HeaderEvent, HeaderSecondRow } from "buckyos/app-frame";
@@ -16,7 +17,7 @@ import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Dot } from "../../components/ui/States";
 import { useI18n } from "../../i18n";
 import { overlays } from "../content/mobileViews";
-import { useBack, useBlock, useGlass } from "../content/useOverlay";
+import { useBack, useBlock, useFade, useGlass } from "../content/useOverlay";
 import { isIosShell } from "../../utils/platform";
 import { useAccountAvatar } from "../zone/accountAvatar";
 import { hasHeaderIcon, headerIcon } from "./headerIcons";
@@ -306,7 +307,9 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
     const [titleAt, setTitleAt] = React.useState<{ x: number; y: number } | null>(null);
     const [moreAt, setMoreAt] = React.useState<{ x: number; y: number } | null>(null);
     const headerRef = React.useRef<HTMLElement | null>(null);
+    const fadeRef = React.useRef<HTMLDivElement | null>(null);
     const floating = model.kind === "immersive" && overView;
+    useFade(fadeRef, floating && scrolled);
     const searchOpen = searching && model.search !== null;
     const minimize = model.minimize && onMinimize;
     const capsuleCount = (model.search !== null ? 1 : 0) + (model.menu.length > 0 ? 1 : 0) + (minimize ? 1 : 0);
@@ -388,7 +391,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
             data-native-glass={(floating && isIosShell()) || undefined}
             data-testid={testId}
         >
-            {model.kind === "immersive" ? <div className="sys-fade" data-show={scrolled || undefined} aria-hidden="true" /> : null}
+            {model.kind === "immersive" ? <div ref={fadeRef} className="sys-fade" data-show={scrolled || undefined} aria-hidden="true" /> : null}
             <div className="sys-row">
                 {searchOpen && model.search ? (
                     <Blocked overView={floating} className="sys-search-wrap">

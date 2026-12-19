@@ -145,6 +145,24 @@ describe("overlays", () => {
         expect(new Set(seqs).size).toBe(seqs.length);
         expect(calls.at(-1)).toEqual(["content_overlay", { overlay: { modal: false, blocks: [], glass: [], seq: expect.any(Number) } }]);
     });
+
+    it("leaves the fade under the glass to the native side while its row shows", () => {
+        const overlays = new Overlays();
+        let visible = true;
+        const fade = { getBoundingClientRect: () => rect(0, 0, 402, 130) as DOMRect, checkVisibility: () => visible };
+        const last = () => (calls.at(-1)?.[1] as { overlay: { fade?: unknown } }).overlay.fade;
+        const release = overlays.fade(fade);
+        expect(last()).toEqual(rect(0, 0, 402, 130));
+        // an app comes to the front over the row
+        visible = false;
+        overlays.update();
+        expect(last()).toBeUndefined();
+        visible = true;
+        overlays.update();
+        expect(last()).toEqual(rect(0, 0, 402, 130));
+        release();
+        expect(last()).toBeUndefined();
+    });
 });
 
 describe("back", () => {

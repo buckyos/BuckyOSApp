@@ -82,3 +82,12 @@ export function useGlass(ref: React.RefObject<Element | null>, id: string, activ
         []
     );
 }
+
+/** The fade under a title row over a content view (iOS draws it natively, below the glass of the row). The
+ * element gives its place. */
+export function useFade(ref: React.RefObject<Element | null>, active: boolean): void {
+    React.useEffect(() => {
+        if (!active || !ref.current || !isIosShell()) return;
+        return overlays.fade(ref.current);
+    }, [ref, active]);
+}

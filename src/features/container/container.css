@@ -341,6 +341,14 @@ html[data-content-view] .shell {
     opacity: 1;
 }
 
+/* Over a content view on iOS the glass lies under this page, so a fade drawn here would cover it: it is drawn
+   natively between the view and the glass (`FadeView` in Container.swift, the same curve). */
+.sys-header[data-native-glass] .sys-fade {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
 /* ( lead · list )   title   ( search · more · minimize ): the two sides share what the title leaves, so the
    title sits in the middle of the screen until it is too long for that. */
 .sys-row {
@@ -379,6 +387,15 @@ html[data-content-view] .shell {
     -webkit-backdrop-filter: blur(20px) saturate(180%);
     backdrop-filter: blur(20px) saturate(180%);
     box-shadow: var(--cp-glass-shadow);
+}
+
+/* What is below shows through the native glass and takes from the contrast: the secondary text on it is stronger. */
+.sys-header[data-native-glass] {
+    --sys-glass-muted: color-mix(in srgb, var(--cp-text) 65%, var(--cp-muted));
+}
+
+.sys-header[data-native-glass] > :is(.sys-row, .sys-second) {
+    --cp-muted: var(--sys-glass-muted);
 }
 
 .sys-header[data-native-glass] .sys-glass {

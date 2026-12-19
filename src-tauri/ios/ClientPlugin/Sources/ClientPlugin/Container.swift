@@ -43,26 +43,67 @@ struct GlassShape {
   let radius: CGFloat
 }
 
-/// The glass of the local pages' floating title row and tab bar: a CSS `backdrop-filter` there cannot see the content view
-/// below, so the blur is drawn here, between the two, and the page draws only the icons and text over it.
-/// Liquid Glass from iOS 26, a thin material before. It takes no touches.
-final class GlassHost: UIView {
-  private var pieces: [String: UIVisualEffectView] = [:]
-  private static let duration: TimeInterval = 0.2
+/// The ground of the local pages fading out towards the content view below: what scrolls under the title row
+/// steps back behind its glass. The curve of `.sys-fade` (container.css), its gradient times its mask.
+final class FadeView: UIView {
+  private static let stops: [(at: Double, alpha: CGFloat)] = [
+    (0, 1), (0.55, 0.78), (0.6, 0.69), (0.7, 0.39), (0.8, 0.17), (0.9, 0.04), (1, 0),
+  ]
+
+  override class var layerClass: AnyClass { CAGradientLayer.self }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
+    alpha = 0
+    (layer as? CAGradientLayer)?.locations = Self.stops.map { NSNumber(value: $0.at) }
+    paint()
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: FadeView, _) in view.paint() }
   }
 
   required init?(coder: NSCoder) {
     fatalError("not from a nib")
   }
 
+  private func paint() {
+    let ground = UIColor.ground.resolvedColor(with: traitCollection)
+    (layer as? CAGradientLayer)?.colors = Self.stops.map { ground.withAlphaComponent($0.alpha).cgColor }
+  }
+}
+
+/// The glass of the local pages' floating title row and tab bar: a CSS `backdrop-filter` there cannot see the content view
+/// below, so the blur is drawn here, between the two, and the page draws only the icons and text over it.
+/// Liquid Glass from iOS 26, a thin material before. Below the glass, the fade of the title row. It takes no touches.
+final class GlassHost: UIView {
+  private var pieces: [String: UIVisualEffectView] = [:]
+  private let fade = FadeView()
+  private static let duration: TimeInterval = 0.2
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    addSubview(fade)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("not from a nib")
+  }
+
+  /// Where the fade is now; nil fades it out where it was.
+  func fade(_ place: CGRect?) {
+    if let place { fade.frame = place }
+    let alpha: CGFloat = place == nil ? 0 : 1
+    if fade.alpha != alpha { UIView.animate(withDuration: Self.duration) { self.fade.alpha = alpha } }
+  }
+
   private func piece() -> UIVisualEffectView {
     let view: UIVisualEffectView
     if #available(iOS 26.0, *) {
-      view = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+      // Plain glass turns light or dark after what is below it, whatever the theme (`overrideUserInterfaceStyle`
+      // does not stop it); the page draws on it in the theme's colours and cannot follow. The tint keeps it the theme's.
+      let glass = UIGlassEffect(style: .regular)
+      glass.tintColor = .glass
+      view = UIVisualEffectView(effect: glass)
     } else {
       view = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
       view.clipsToBounds = true
@@ -133,11 +174,12 @@ final class ContainerView: UIView {
   }
 
   /// A screen reader gets what the touches get.
-  func overlay(modal: Bool, blocks: [CGRect], glass: [GlassShape]) {
+  func overlay(modal: Bool, blocks: [CGRect], glass: [GlassShape], fade: CGRect?) {
     mainHost.modal = modal
     mainHost.blocks = blocks
     contentHost.accessibilityElementsHidden = modal
     glassHost.show(glass)
+    glassHost.fade(fade)
   }
 }
 
@@ -153,6 +195,13 @@ extension UIColor {
     traits.userInterfaceStyle == .dark
       ? UIColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x15 / 255, alpha: 1)
       : UIColor(red: 0xf3 / 255, green: 0xf3 / 255, blue: 0xf2 / 255, alpha: 1)
+  }
+
+  /// The colour of the local pages' glass (`--cp-glass`).
+  static let glass = UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor(red: 0x2c / 255, green: 0x2c / 255, blue: 0x2f / 255, alpha: 0.68)
+      : UIColor(red: 0xfd / 255, green: 0xfd / 255, blue: 0xfc / 255, alpha: 0.72)
   }
 
   /// `#rrggbb`.

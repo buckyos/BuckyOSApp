@@ -47,6 +47,9 @@ pub struct Overlay {
     /// Glass under the parts of the local pages that float over the view (iOS draws it natively).
     #[serde(default)]
     pub glass: Vec<Glass>,
+    /// The ground of the local pages fading out over the view, under the glass (iOS draws it natively).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade: Option<Rect>,
     /// Rises with each message: the calls may arrive out of order, and one older than the last is dropped.
     #[serde(default)]
     pub seq: f64,
