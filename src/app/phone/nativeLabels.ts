@@ -38,5 +38,13 @@ export function nativeLabels(t: Translate): NativeLabels {
         deny: t("native.deny"),
         micAsk: t("native.mic_ask", names),
         locationAsk: t("native.location_ask", names),
+        shareReading: t("share.reading"),
+        shareReceived: t("native.share_received"),
+        shareOk: t("common.actions.done"),
+        shareSpace: t("share.refused.space"),
+        shareMany: t("share.refused.many"),
+        shareLong: t("share.refused.long"),
+        shareEmpty: t("share.refused.empty"),
+        shareUnreadable: t("share.refused.unreadable"),
     };
 }

@@ -23,7 +23,10 @@ pub fn secrets<R: Runtime>(_app: &AppHandle<R>) -> SecretStore {
 /// There is no notification service to tell: the client itself hears from the Zones.
 pub(super) fn front_zone(_zone: String) {}
 
-pub(super) async fn labels_changed() {}
+/// The share extension shows texts too, and has them from the plugin.
+pub(super) async fn labels_changed() {
+    views::tell("labelsChanged", serde_json::json!({})).await;
+}
 
 pub(super) fn own_event(_kind: &str, _event: &Value) -> bool {
     false

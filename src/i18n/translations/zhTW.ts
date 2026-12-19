@@ -778,6 +778,7 @@ export default {
         deny: "不允許",
         mic_ask: "{{app}}（{{zone}}）想使用麥克風",
         location_ask: "允許{{app}}（{{zone}}）在地圖上顯示你的位置嗎？",
+        share_received: "已收到，請打開 BuckyOS 繼續。",
     },
     music: {
         title: "音樂",

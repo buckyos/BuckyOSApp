@@ -22,6 +22,6 @@ adb -s <serial> shell am start -n com.buckyos.buckyosapp/.MainActivity
 BUCKYOS_ADB=<serial> python3 test/mobile/container.py
 ```
 
-前提：客户端已登录一个 Zone（缺省 `test.buckyos.io`，用 `BUCKYOS_TEST_ZONE_HOST` 改），界面是中文，装了文本编辑器；模拟器信任这个 Zone 的 CA（Android 14 起系统证书在 `/apex/com.android.conscrypt/cacerts`，要盖一层再挂进 zygote）。`crash` 会杀模拟器里的网页进程。`activation` 在本机起一个临时的 http 服务当设备。`share` 只在 Android 上跑：用 `am start` 当别的应用，发文字、链接和读不到的文件。
+前提：客户端已登录一个 Zone（缺省 `test.buckyos.io`，用 `BUCKYOS_TEST_ZONE_HOST` 改），界面是中文，装了文本编辑器；模拟器信任这个 Zone 的 CA（Android 14 起系统证书在 `/apex/com.android.conscrypt/cacerts`，要盖一层再挂进 zygote）。`crash` 会杀模拟器里的网页进程。`activation` 在本机起一个临时的 http 服务当设备。`share` 在 Android 上用 `am start` 当别的应用，发文字、链接和读不到的文件；在 iOS 上替分享扩展把内容放进共用的文件夹，再打开 `buckyos://share.received`，所以不经过扩展本身，但能核对网页读到的每个文件。
 
-没有自动化的（要点原生界面）：返回手势、触摸穿透、键盘、签名和麦克风对话框、选文件、全屏视频、锁屏控制、录音、从别的应用分享文件（`am start` 不带读取授权，要从系统“文件”应用里分享）。
+没有自动化的（要点原生界面）：返回手势、触摸穿透、键盘、签名和麦克风对话框、选文件、全屏视频、锁屏控制、录音、从别的应用分享文件（Android：`am start` 不带读取授权，要从系统“文件”应用里分享；iOS：系统的分享面板和扩展的界面，“照片”选几张图、Safari 分享网页各试一次）。

@@ -23,6 +23,7 @@ final class ContentView: NSObject {
   private var floor: WKBackForwardListItem?
   /// Answers the dialogs of the page that are open.
   private var dialogs: [ObjectIdentifier: () -> Void] = [:]
+  private var handing: Handing?
 
   init(client: Client, id: String, profile: String, zoneHost: String, label: String, rules: [String], script: String) {
     self.client = client
@@ -43,9 +44,14 @@ final class ContentView: NSObject {
       WKUserScript(source: Self.locationPolicy(zoneHost), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     configuration.userContentController.addUserScript(
       WKUserScript(source: Self.guarded(script, rules: rules), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+    if !zoneHost.isEmpty {
+      configuration.userContentController.addUserScript(
+        WKUserScript(source: Shares.script(zoneHost), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+    }
     web = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: Self.handler)
+    configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: Shares.handler)
     web.navigationDelegate = self
     web.uiDelegate = self
     web.isOpaque = false
@@ -201,6 +207,28 @@ final class ContentView: NSObject {
   private func addressChanged() {
     guard !gone, !leaving, !failed, let url = web.url else { return }
     event("visited", ["url": url.absoluteString])
+  }
+
+  /// Gives the page a file of the client, through the input the page has ready for it
+  /// (`Shares.script`): nobody is asked and nothing is read, the page gets a `File` on the disk. False
+  /// when that does not work here.
+  func hand(_ file: URL, _ done: @escaping (Bool) -> Void) {
+    guard #available(iOS 18.4, *), !gone, handing == nil else { return done(false) }
+    let handing = Handing(file, around: self) { [weak self] handed in
+      if let self {
+        self.handing = nil
+        if !self.gone { self.web.uiDelegate = self }
+      }
+      done(handed)
+    }
+    self.handing = handing
+    // Only for this one question: the page's own inputs go on showing the system's choice.
+    web.uiDelegate = handing
+    web.evaluateJavaScript("window.__buckyPick()") { _, error in
+      if error != nil { return handing.end(false) }
+      // The question comes before this answer, so it is not coming any more.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handing.end(false) }
+    }
   }
 
   // ---- questions ----
@@ -383,18 +411,65 @@ extension ContentView: WKUIDelegate {
   }
 }
 
+/// The view's delegate while it hands a file to its page: it answers the question for a file, the view
+/// all others.
+@MainActor
+private final class Handing: NSObject, WKUIDelegate {
+  private let file: URL
+  private weak var inner: ContentView?
+  private var done: ((Bool) -> Void)?
+
+  init(_ file: URL, around inner: ContentView, done: @escaping (Bool) -> Void) {
+    self.file = file
+    self.inner = inner
+    self.done = done
+  }
+
+  func end(_ handed: Bool) {
+    let done = done
+    self.done = nil
+    done?(handed)
+  }
+
+  override func responds(to selector: Selector!) -> Bool {
+    super.responds(to: selector) || inner?.responds(to: selector) == true
+  }
+
+  override func forwardingTarget(for selector: Selector!) -> Any? {
+    inner?.responds(to: selector) == true ? inner : super.forwardingTarget(for: selector)
+  }
+
+  @available(iOS 18.4, *)
+  func webView(
+    _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+    completionHandler: @escaping ([URL]?) -> Void
+  ) {
+    let mine = done != nil && frame.isMainFrame
+    completionHandler(mine ? [file] : nil)
+    end(mine)
+  }
+}
+
 // ---- the bridge ----
 
 extension ContentView: WKScriptMessageHandlerWithReply {
   func userContentController(
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void
   ) {
+    // The origin is the document's, as WebKit knows it. One without (`data:`, `about:`) has none.
+    let origin = message.frameInfo.securityOrigin
+    if !gone, message.name == Shares.handler {
+      if message.frameInfo.isMainFrame && origin.protocol == "https" && isInZone(origin.host) {
+        client.shares.read(self, message.body, replyHandler)
+      } else {
+        replyHandler(nil, "not allowed")
+      }
+      return
+    }
     guard !gone, let text = message.body as? String else {
       replyHandler(nil, "not a call")
       return
     }
-    // The origin is the document's, as WebKit knows it. One without (`data:`, `about:`) has none.
-    let origin = message.frameInfo.securityOrigin
     let port = origin.port == 0 ? "" : ":\(origin.port)"
     let reply = client.wait(replyHandler, of: id)
     Native.call(view: id, origin: "\(origin.protocol)://\(origin.host)\(port)", mainFrame: message.frameInfo.isMainFrame, message: text, replyId: reply)

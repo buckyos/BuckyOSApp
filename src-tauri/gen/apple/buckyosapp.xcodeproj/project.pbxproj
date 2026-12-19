@@ -19,7 +19,35 @@
 		B015C13DA19CAD5F1EA0157A /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8EFF38B806B0A59F4DFFFDED /* Metal.framework */; };
 		BB3B79B909EC7701DE8AF0B4 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 16B78C47AAD0F40E2349AD8B /* LaunchScreen.storyboard */; };
 		C13BAA5FDAB697F5F82E6EE3 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E49EDAA38547B91851FC4322 /* CoreGraphics.framework */; };
+		A1B0C0DE0000000000000021 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B0C0DE0000000000000011 /* ShareViewController.swift */; };
+		A1B0C0DE0000000000000022 /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B0C0DE0000000000000012 /* Inbox.swift */; };
+		A1B0C0DE0000000000000023 /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B0C0DE0000000000000013 /* Reader.swift */; };
+		A1B0C0DE0000000000000006 /* BuckyOSShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A1B0C0DE0000000000000004 /* BuckyOSShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A1B0C0DE0000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3399EF41057B4883C7C3E1C8 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1B0C0DE0000000000000003;
+			remoteInfo = ShareExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1B0C0DE0000000000000005 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A1B0C0DE0000000000000006 /* BuckyOSShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		16B78C47AAD0F40E2349AD8B /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
@@ -40,6 +68,12 @@
 		EF85978FAFE77EBE9156B3B6 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		F4214A3EDA25D4AF2DB56AC0 /* lib.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = lib.rs; sourceTree = "<group>"; };
 		FDF46AE392FA14F0B8171D80 /* buckyosapp_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = buckyosapp_iOS.entitlements; sourceTree = "<group>"; };
+		A1B0C0DE0000000000000011 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		A1B0C0DE0000000000000012 /* Inbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inbox.swift; sourceTree = "<group>"; };
+		A1B0C0DE0000000000000013 /* Reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
+		A1B0C0DE0000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		A1B0C0DE0000000000000015 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
+		A1B0C0DE0000000000000004 /* BuckyOSShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BuckyOSShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -131,6 +165,7 @@
 			isa = PBXGroup;
 			children = (
 				DE34A3BF08D382F9ACFD3679 /* BuckyOS.app */,
+				A1B0C0DE0000000000000004 /* BuckyOSShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -143,11 +178,24 @@
 				16B78C47AAD0F40E2349AD8B /* LaunchScreen.storyboard */,
 				3AC2E228002B5C2D5A3CA1F2 /* buckyosapp_iOS */,
 				1C6921C707F11E92E7B8BC31 /* Externals */,
+				A1B0C0DE0000000000000008 /* ShareExtension */,
 				3146624C42AC349A4D293604 /* Sources */,
 				B28CFAE0F8E878B3C6CE15E5 /* src */,
 				3BA3178C97A5B2EBB293C80E /* Frameworks */,
 				E46DA02F9B0984B392E8734E /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		A1B0C0DE0000000000000008 /* ShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				A1B0C0DE0000000000000012 /* Inbox.swift */,
+				A1B0C0DE0000000000000014 /* Info.plist */,
+				A1B0C0DE0000000000000013 /* Reader.swift */,
+				A1B0C0DE0000000000000015 /* ShareExtension.entitlements */,
+				A1B0C0DE0000000000000011 /* ShareViewController.swift */,
+			);
+			path = ShareExtension;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -161,10 +209,12 @@
 				40B86F848D5DF7300FAD462A /* Sources */,
 				9E9DBB8C0A0E0FF2C4489518 /* Resources */,
 				13764B33DD6316D750C641AA /* Frameworks */,
+				A1B0C0DE0000000000000005 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A1B0C0DE0000000000000002 /* PBXTargetDependency */,
 			);
 			name = buckyosapp_iOS;
 			packageProductDependencies = (
@@ -172,6 +222,23 @@
 			productName = buckyosapp_iOS;
 			productReference = DE34A3BF08D382F9ACFD3679 /* BuckyOS.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A1B0C0DE0000000000000003 /* ShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B0C0DE0000000000000009 /* Build configuration list for PBXNativeTarget "ShareExtension" */;
+			buildPhases = (
+				A1B0C0DE0000000000000007 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShareExtension;
+			packageProductDependencies = (
+			);
+			productName = ShareExtension;
+			productReference = A1B0C0DE0000000000000004 /* BuckyOSShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -196,6 +263,7 @@
 			projectRoot = "";
 			targets = (
 				9E125EE528CB32955ED51B90 /* buckyosapp_iOS */,
+				A1B0C0DE0000000000000003 /* ShareExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -246,7 +314,25 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B0C0DE0000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1B0C0DE0000000000000021 /* ShareViewController.swift in Sources */,
+				A1B0C0DE0000000000000022 /* Inbox.swift in Sources */,
+				A1B0C0DE0000000000000023 /* Reader.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1B0C0DE0000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1B0C0DE0000000000000003 /* ShareExtension */;
+			targetProxy = A1B0C0DE0000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1E66B836BF02CA888BF5E06C /* release */ = {
@@ -452,6 +538,48 @@
 			};
 			name = debug;
 		};
+		A1B0C0DE000000000000000A /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "YF6C7ULMBN";
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.buckyos.buckyosapp.share;
+				PRODUCT_NAME = BuckyOSShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = debug;
+		};
+		A1B0C0DE000000000000000B /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "YF6C7ULMBN";
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.buckyos.buckyosapp.share;
+				PRODUCT_NAME = BuckyOSShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -469,6 +597,15 @@
 			buildConfigurations = (
 				4A448346C5D82586AA3603EA /* debug */,
 				1E66B836BF02CA888BF5E06C /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		A1B0C0DE0000000000000009 /* Build configuration list for PBXNativeTarget "ShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B0C0DE000000000000000A /* debug */,
+				A1B0C0DE000000000000000B /* release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = debug;

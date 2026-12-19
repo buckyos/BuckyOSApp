@@ -70,6 +70,15 @@ export interface NativeLabels {
     /** With `{app}` and `{zone}`. */
     micAsk: string;
     locationAsk: string;
+    /** In the share extension of iOS, which cannot always open the client. */
+    shareReading: string;
+    shareReceived: string;
+    shareOk: string;
+    shareSpace: string;
+    shareMany: string;
+    shareLong: string;
+    shareEmpty: string;
+    shareUnreadable: string;
 }
 
 export interface NativeStatus {

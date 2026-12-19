@@ -23,6 +23,7 @@ final class Client: NSObject {
   private let playing = Playback()
   private let recorder = Recorder()
   let downloads = Downloads()
+  let shares = Shares()
   private var mainNavigation: MainNavigation?
   /// The local pages' process ended while the app was in the background: they load again when it comes back.
   private var reloadOnWake = false
@@ -76,6 +77,7 @@ final class Client: NSObject {
       DispatchQueue.main.async { Client.shared.networkChanged(path) }
     }
     network.start(queue: .global(qos: .utility))
+    shares.start()
   }
 
   private lazy var still = StillScroll()
@@ -116,6 +118,7 @@ final class Client: NSObject {
   /// The pages go on before the app is active.
   @objc private func waking() {
     if reloadOnWake { reloadMainPages() }
+    shares.take()
     Native.event("waking")
   }
 
@@ -452,6 +455,28 @@ final class Client: NSObject {
   /// A downloaded file, to the system's share sheet.
   func share(_ invoke: Invoke) {
     if let top = self.top { Downloads.share(arguments(invoke)["path"] as? String ?? "", on: top) }
+    invoke.resolve()
+  }
+
+  // ---- what other apps share ----
+
+  func takeShares(_ invoke: Invoke) {
+    shares.take()
+    invoke.resolve()
+  }
+
+  func giveShare(_ invoke: Invoke) {
+    let args = arguments(invoke)
+    invoke.resolve(["given": shares.give(args["id"] as? String ?? "", to: args["view"] as? String ?? "")])
+  }
+
+  func dropShare(_ invoke: Invoke) {
+    shares.drop(arguments(invoke)["id"] as? String ?? "")
+    invoke.resolve()
+  }
+
+  func labelsChanged(_ invoke: Invoke) {
+    shares.labelsChanged()
     invoke.resolve()
   }
 

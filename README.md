@@ -28,6 +28,7 @@ builds for the simulator into `src-tauri/gen/apple/build/arm64-sim/BuckyOS.app`;
 
 - The native side is Swift: `src-tauri/ios/ClientPlugin`, a Tauri plugin that `build.rs` compiles and links (Tauri's own Swift package is copied to `.tauri/` in it). Rust calls it by `run_mobile_plugin_async`; what needs an answer at once goes through the C functions in `ClientBridge.h`.
 - `src-tauri/Info.ios.plist` has what is only iOS's (`Info.plist` is also macOS's). Tauri merges both into `gen/apple/buckyosapp_iOS/Info.plist` at every build; the merged file is committed. A key taken out of them has to be taken out there too.
+- `gen/apple/ShareExtension` receives what other apps share: a target of its own (`com.buckyos.buckyosapp.share`) that meets the client in the App Group `group.com.buckyos.buckyosapp`, so signing for a device needs both in the developer account. Tauri does not know its `Info.plist`: a new version of the client has to be entered there by hand.
 - `project.yml` is what `project.pbxproj` was generated from; without xcodegen, change both.
 
 ## Shared sources

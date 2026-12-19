@@ -789,6 +789,7 @@ const fr = {
         deny: "Ne pas autoriser",
         mic_ask: "{{app}} ({{zone}}) veut utiliser le micro",
         location_ask: "Autoriser {{app}} ({{zone}}) à afficher votre position sur la carte ?",
+        share_received: "Contenu reçu. Ouvrez BuckyOS pour continuer.",
     },
     music: {
         title: "Musique",
