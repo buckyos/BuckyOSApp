@@ -208,8 +208,15 @@ impl ZoneManager {
             .collect()
     }
 
-    /// The address to load first so that `target` opens signed in.
-    pub async fn launch_url(&self, handle: &ZoneHandle, launch: Option<LaunchTarget>, target: &str) -> Result<String, ZoneError> {
+    /// The address to load first so that `target` opens signed in, once its app is ready
+    /// (`starting`: see `Sessions::app_callback`).
+    pub async fn launch_url(
+        &self,
+        handle: &ZoneHandle,
+        launch: Option<LaunchTarget>,
+        target: &str,
+        starting: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<String, ZoneError> {
         let url = web_url(target).ok_or_else(|| ZoneError::Protocol(format!("not a page address: {target}")))?;
         let kind = url
             .host_str()
@@ -221,7 +228,7 @@ impl ZoneManager {
             ZoneHostKind::Root | ZoneHostKind::Sys => None,
         };
         if let Some(launch) = launch {
-            match self.sessions.app_callback(&handle.key, handle.host(), &launch, target).await {
+            match self.sessions.app_callback(&handle.key, handle.host(), &launch, target, starting).await {
                 Ok(Some(callback)) => return Ok(callback),
                 Ok(None) => {}
                 Err(error) => return Err(error),

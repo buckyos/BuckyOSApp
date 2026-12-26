@@ -19,7 +19,7 @@ export interface Rect {
     height: number;
 }
 
-export type ViewStatus = "loading" | "ready" | "password" | "network" | "denied" | "error";
+export type ViewStatus = "loading" | "starting" | "ready" | "password" | "network" | "denied" | "not_ready" | "error";
 
 /** What `content_*` and `content://view` tell about a view on a phone. */
 export interface MobileView extends ViewInfo {

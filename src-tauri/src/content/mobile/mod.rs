@@ -69,11 +69,15 @@ pub struct Glass {
 #[serde(rename_all = "snake_case")]
 pub enum ViewStatus {
     Loading,
+    /// The app is not ready yet and is waited for.
+    Starting,
     Ready,
     /// The Zone wants its password again.
     Password,
     Network,
     Denied,
+    /// The app did not get ready; `detail` says which way (`ZoneError::AppNotReady`).
+    NotReady,
     Error,
 }
 

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::utils::config::BackgroundThrottlingPolicy;
@@ -281,7 +281,15 @@ fn start<R: Runtime>(app: &AppHandle<R>, id: &str, target: String) {
         let result = match manager.handle_for(&view.info.account, &view.info.zone) {
             Ok(handle) => {
                 prime_root(&app, &manager, &handle).await;
-                manager.launch_url(&handle, view.launch.clone(), &target).await
+                let told = AtomicBool::new(false);
+                let starting = || {
+                    let wanted = views(&app).get(&id).is_some_and(|now| now.load == view.load);
+                    if wanted && !told.swap(true, Ordering::Relaxed) {
+                        show_status(&app, &id, "starting", "");
+                    }
+                    wanted
+                };
+                manager.launch_url(&handle, view.launch.clone(), &target, &starting).await
             }
             Err(error) => Err(error),
         };
@@ -311,6 +319,7 @@ fn start<R: Runtime>(app: &AppHandle<R>, id: &str, target: String) {
                     ZoneError::NeedPassword => ("password", String::new()),
                     ZoneError::Network(message) => ("network", message.clone()),
                     ZoneError::Rpc { code: Some(code), .. } if code == "access_denied" => ("denied", String::new()),
+                    ZoneError::AppNotReady(reason) => ("not_ready", reason.to_string()),
                     other => ("error", other.to_string()),
                 };
                 show_status(&app, &id, state, &detail);

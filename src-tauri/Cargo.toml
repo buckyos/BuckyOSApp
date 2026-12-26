@@ -24,6 +24,7 @@ tauri-utils = { version = "2.8", features = ["build"] }
 
 [dev-dependencies]
 tauri = { version = "=2.10.3", features = ["test"] }
+tokio = { version = "1", features = ["test-util"] }
 
 [dependencies]
 tauri = { version = "=2.10.3", features = ["tray-icon", "image-png"] }

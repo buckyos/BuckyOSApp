@@ -10,9 +10,9 @@ import type { LineAttempt } from "../features/zone/types";
 import { useI18n } from "../i18n";
 import { isIosShell, isMobileShell } from "../utils/platform";
 
-export type ContentState = "loading" | "network" | "password" | "denied" | "error";
+export type ContentState = "loading" | "starting" | "network" | "password" | "denied" | "not_ready" | "error";
 
-const STATES: readonly ContentState[] = ["loading", "network", "password", "denied", "error"];
+const STATES: readonly ContentState[] = ["loading", "starting", "network", "password", "denied", "not_ready", "error"];
 /** A page that opens at once shows nothing of this. */
 const LOADING_DELAY_MS = 500;
 
@@ -20,7 +20,7 @@ export function readContentState(value: string | null): ContentState {
     return STATES.includes(value as ContentState) ? (value as ContentState) : "error";
 }
 
-const ICONS = { network: CloudOff, password: KeyRound, denied: Lock, error: CircleAlert } as const;
+const ICONS = { network: CloudOff, password: KeyRound, denied: Lock, not_ready: CircleAlert, error: CircleAlert } as const;
 
 interface ContentStatusViewProps {
     state: ContentState;
@@ -92,6 +92,13 @@ export const ContentStatusView: React.FC<ContentStatusViewProps> = ({ state, det
     if (state === "loading") {
         return <div className="content-status">{late ? <Spinner label={t("ui.loading")} /> : null}</div>;
     }
+    if (state === "starting") {
+        return (
+            <div className="content-status" data-testid="content-status" data-state={state}>
+                <Empty icon={<Spinner />} text={<span role="status">{t("content.starting")}</span>} />
+            </div>
+        );
+    }
     const Icon = ICONS[state];
     const run = (work: () => Promise<unknown>) => {
         setBusy(true);
@@ -101,7 +108,7 @@ export const ContentStatusView: React.FC<ContentStatusViewProps> = ({ state, det
     };
     return (
         <div className="content-status" data-testid="content-status" data-state={state}>
-            <Empty icon={<Icon size={28} strokeWidth={1.6} />} title={t(`content.${state}_title`)} text={text ?? t(`content.${state}_text`)}>
+            <Empty icon={<Icon size={28} strokeWidth={1.6} />} title={t(`content.${state}_title`)} text={text ?? t(state === "not_ready" ? `content.not_ready.${detail}` : `content.${state}_text`)}>
                 {state === "network" && readLines ? <Ways read={readLines} /> : null}
                 {detail && (state === "error" || state === "network") ? (
                     <details className="content-detail">

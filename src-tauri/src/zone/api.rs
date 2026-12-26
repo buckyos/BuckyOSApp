@@ -34,6 +34,10 @@ pub enum ZoneError {
     NeedPassword,
     #[error("zone not found")]
     NotFound,
+    /// The app cannot be opened now: `timeout` (still starting), `deploy_failed`, `start_failed` or
+    /// `stopped`.
+    #[error("the app is not ready: {0}")]
+    AppNotReady(&'static str),
 }
 
 impl ZoneError {

@@ -12,11 +12,17 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::time::Instant;
 
 use super::api::{krpc, next_nonce, now_ms, parse_krpc, post_krpc, HttpRequest, HttpResponse, ZoneError, ZoneTransport};
 use super::secret::SecretStore;
 
 const REFRESH_MARGIN_MS: u64 = 60_000;
+/// How long opening an app waits for it to start, and how often it asks: as Desktop does.
+const APP_START_TIMEOUT: Duration = Duration::from_secs(30);
+const APP_START_POLL: Duration = Duration::from_millis(500);
+const APP_START_POLL_MAX: Duration = Duration::from_secs(3);
 /// A sign-in that failed for lack of network is not repeated more often than this.
 const CONTROL_PANEL: &str = "control-panel";
 const VERIFY_HUB: &str = "verify-hub";
@@ -700,26 +706,59 @@ impl Sessions {
     }
 
     /// The same for a page of an app (or of a system service with its own host), made from the
-    /// client's session.
-    pub async fn app_callback(&self, key: &ZoneKey, host: &str, launch: &LaunchTarget, target: &str) -> Result<Option<String>, ZoneError> {
+    /// client's session. Waits while the app is starting: `starting` is told before each wait and
+    /// answers whether the page is still wanted.
+    pub async fn app_callback(
+        &self,
+        key: &ZoneKey,
+        host: &str,
+        launch: &LaunchTarget,
+        target: &str,
+        starting: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<Option<String>, ZoneError> {
         let mut params = json!({ "redirect_url": target });
         match launch {
             LaunchTarget::App(instance) => params["app_instance_id"] = json!(instance),
             LaunchTarget::Service(service) => params["service_id"] = json!(service),
         }
-        let result = self.call(key, host, CONTROL_PANEL, "auth.prepare_app_launch", params).await?;
-        match result.get("status").and_then(Value::as_str) {
-            Some("ready") => Ok(result
-                .get("callback_url")
-                .and_then(Value::as_str)
-                .filter(|callback| same_origin(callback, target))
-                .map(str::to_string)),
-            Some("access_denied") => Err(ZoneError::Rpc {
-                code: Some("access_denied".into()),
-                message: "access denied".into(),
-                data: None,
-            }),
-            _ => Ok(None),
+        let mut deadline = None;
+        let mut poll = APP_START_POLL;
+        loop {
+            let result = self.call(key, host, CONTROL_PANEL, "auth.prepare_app_launch", params.clone()).await?;
+            match result.get("status").and_then(Value::as_str) {
+                Some("ready") => {
+                    return Ok(result
+                        .get("callback_url")
+                        .and_then(Value::as_str)
+                        .filter(|callback| same_origin(callback, target))
+                        .map(str::to_string))
+                }
+                Some("starting") => {
+                    let now = Instant::now();
+                    let left = *deadline.get_or_insert(now + APP_START_TIMEOUT) - now;
+                    if left.is_zero() || !starting() {
+                        return Err(ZoneError::AppNotReady("timeout"));
+                    }
+                    tokio::time::sleep(poll.min(left)).await;
+                    poll = (poll * 2).min(APP_START_POLL_MAX);
+                }
+                Some("not_running") => {
+                    return Err(match result.get("state").and_then(Value::as_str) {
+                        Some("deploy_failed") => ZoneError::AppNotReady("deploy_failed"),
+                        Some("start_failed") => ZoneError::AppNotReady("start_failed"),
+                        Some("stopped") => ZoneError::AppNotReady("stopped"),
+                        state => ZoneError::Protocol(format!("the app is not running: {state:?}")),
+                    })
+                }
+                Some("access_denied") => {
+                    return Err(ZoneError::Rpc {
+                        code: Some("access_denied".into()),
+                        message: "access denied".into(),
+                        data: None,
+                    })
+                }
+                _ => return Ok(None),
+            }
         }
     }
 
@@ -1120,11 +1159,57 @@ pub(crate) mod tests {
         );
         script.answer("auth.prepare_app_launch", Ok(json!({ "status": "ready", "callback_url": "https://notes.bob.example/sso_callback?nonce=1" })));
         let launch = LaunchTarget::App("notes@bob".into());
-        assert!(sessions.app_callback(&key, "bob.example", &launch, "https://notes.bob.example/").await.unwrap().is_some());
+        assert!(sessions.app_callback(&key, "bob.example", &launch, "https://notes.bob.example/", &|| true).await.unwrap().is_some());
         script.answer("auth.prepare_app_launch", Ok(json!({ "status": "ready", "callback_url": "https://evil.example/" })));
-        assert!(sessions.app_callback(&key, "bob.example", &launch, "https://notes.bob.example/").await.unwrap().is_none());
+        assert!(sessions.app_callback(&key, "bob.example", &launch, "https://notes.bob.example/", &|| true).await.unwrap().is_none());
         script.answer("auth.prepare_app_launch", Ok(json!({ "status": "invalid_target" })));
-        assert!(sessions.app_callback(&key, "bob.example", &launch, "https://notes.bob.example/").await.unwrap().is_none());
+        assert!(sessions.app_callback(&key, "bob.example", &launch, "https://notes.bob.example/", &|| true).await.unwrap().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_app_opens_once_it_is_ready() {
+        let (script, sessions, key, _) = fixture();
+        script.answer("login_by_password", Ok(pair(900, "a")));
+        script.answer("auth.current_identity", Ok(identity()));
+        sessions.login(&key, "bob.example", credential()).await.unwrap();
+        let (sessions, key) = (&sessions, &key);
+        let launch = LaunchTarget::App("notes@bob".into());
+        let launch = &launch;
+        let open = |starting: fn() -> bool| async move {
+            let begun = Instant::now();
+            let answer = sessions.app_callback(key, "bob.example", launch, "https://notes.bob.example/", &starting).await;
+            (answer, begun.elapsed())
+        };
+        let answers = |answer: Value, times: usize| {
+            for _ in 0..times {
+                script.answer("auth.prepare_app_launch", Ok(answer.clone()));
+            }
+        };
+        let asked = || script.asked("auth.prepare_app_launch").len();
+
+        answers(json!({ "status": "starting" }), 4);
+        answers(json!({ "status": "ready", "callback_url": "https://notes.bob.example/sso_callback?nonce=1" }), 1);
+        let (answer, waited) = open(|| true).await;
+        assert_eq!(answer.unwrap().unwrap(), "https://notes.bob.example/sso_callback?nonce=1");
+        assert_eq!((waited, asked()), (Duration::from_millis(6_500), 5));
+
+        // It never gets ready: 0.5 + 1 + 2 + 3 * 8 + 2.5 seconds, and nothing is left to open.
+        answers(json!({ "status": "starting" }), 13);
+        let (answer, waited) = open(|| true).await;
+        assert!(matches!(answer, Err(ZoneError::AppNotReady("timeout"))));
+        assert_eq!((waited, asked()), (APP_START_TIMEOUT, 18));
+
+        // Closed meanwhile.
+        answers(json!({ "status": "starting" }), 1);
+        let (answer, waited) = open(|| false).await;
+        assert!(answer.is_err());
+        assert_eq!((waited, asked()), (Duration::ZERO, 19));
+
+        for state in ["deploy_failed", "start_failed", "stopped"] {
+            answers(json!({ "status": "not_running", "state": state }), 1);
+            assert!(matches!(open(|| true).await.0, Err(ZoneError::AppNotReady(reason)) if reason == state));
+        }
+        assert!(script.asked("auth.login").is_empty(), "no other way in");
     }
 
     #[tokio::test]

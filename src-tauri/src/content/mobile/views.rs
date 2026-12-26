@@ -395,7 +395,17 @@ fn start(app: &AppHandle, id: &str, target: String) {
         let result = match manager.handle_for(&view.info.account, &view.info.zone) {
             Ok(handle) => {
                 prime_root(&app, &manager, &handle, &view).await;
-                manager.launch_url(&handle, view.launch.clone(), &target).await
+                let starting = || {
+                    let mut wanted = false;
+                    change(&app, &id, |now| {
+                        wanted = now.load == view.load;
+                        if wanted {
+                            now.status = ViewStatus::Starting;
+                        }
+                    });
+                    wanted
+                };
+                manager.launch_url(&handle, view.launch.clone(), &target, &starting).await
             }
             Err(error) => Err(error),
         };
@@ -417,6 +427,7 @@ fn start(app: &AppHandle, id: &str, target: String) {
                     ZoneError::NeedPassword => (ViewStatus::Password, String::new()),
                     ZoneError::Network(message) => (ViewStatus::Network, message.clone()),
                     ZoneError::Rpc { code: Some(code), .. } if code == "access_denied" => (ViewStatus::Denied, String::new()),
+                    ZoneError::AppNotReady(reason) => (ViewStatus::NotReady, reason.to_string()),
                     other => (ViewStatus::Error, other.to_string()),
                 };
                 change(&app, &id, |view| {
