@@ -20,6 +20,8 @@ def create(component, version, platform, root):
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*\+build[0-9]{6}", version):
         raise ValueError("Invalid component version")
     modules = {"buckyosapp": "buckyosapp.exe" if platform.endswith("-windows") else "BuckyOS.app/"}
+    if platform.endswith("-windows"):
+        modules["licenses"] = "licenses/buckyosapp/"
     data_paths, clean_paths = [], []
     for value in modules.values():
         path_value(value)

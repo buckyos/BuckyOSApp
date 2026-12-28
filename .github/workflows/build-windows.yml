@@ -62,6 +62,10 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path $payloadRoot | Out-Null
           Copy-Item -Force $sourcePath (Join-Path $payloadRoot 'buckyosapp.exe')
+          # One file is all a Windows build gives; its licenses go beside it.
+          $licenseRoot = Join-Path $payloadRoot 'licenses/buckyosapp'
+          New-Item -ItemType Directory -Force -Path $licenseRoot | Out-Null
+          Copy-Item -Force 'dist/licenses/*' $licenseRoot
           python .github/scripts/write-install-descriptor.py --component buckyosapp --root $payloadRoot --version $env:PAYLOAD_VERSION --platform $env:PAYLOAD_PLATFORM
           if ($LASTEXITCODE -ne 0) {
             throw "Installation descriptor generation failed with exit code $LASTEXITCODE"

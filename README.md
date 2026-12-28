@@ -63,4 +63,6 @@ ImageMagick 命令移除 iOS 图标的 alpha 通道，并确保 Android hdpi 启
 
 BuckyOSApp first-party code is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`), the same license as [BuckyOS](https://github.com/buckyos/buckyos); see [LICENSE](LICENSE). See [NOTICE](NOTICE) for retained notices. Third-party dependencies and bundled assets keep their own licenses; the BuckyOS WebSDK (npm package `buckyos`) stays Apache-2.0.
 
+Every Tauri build runs `scripts/third-party-notices.mjs`, which lists the crates, npm packages and native libraries of its target with their license texts in `dist/licenses`. The app shows them in Settings > About > Open source licenses, and the Windows payload also carries them as files. A dependency without a license text stops the build: add the text to `licenses/standard`, or a native library to `licenses/native` and the script.
+
 When distributing binaries, provide the corresponding source and build materials required by the applicable licenses.

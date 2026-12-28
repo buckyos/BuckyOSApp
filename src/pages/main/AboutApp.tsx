@@ -1,12 +1,15 @@
 import React from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { useNavigate } from "react-router-dom";
 import { PageHeader } from "../../app/PageHeader";
+import { Button } from "../../components/ui/Button";
 import { useI18n } from "../../i18n";
 import appIcon from "../../assets/app-icon.png";
 import "./AboutApp.css";
 
 const AboutApp: React.FC = () => {
     const { t } = useI18n();
+    const navigate = useNavigate();
     const [appVersion, setAppVersion] = React.useState("Unknown");
 
     React.useEffect(() => {
@@ -41,6 +44,11 @@ const AboutApp: React.FC = () => {
                 <div className="about-app-version-label">{t("settings.about_version")}</div>
                 <div className="about-app-version">
                     {appVersion === "Unknown" ? appVersion : `${appVersion} (Beta)`}
+                </div>
+                <div className="about-app-licenses">
+                    <Button size="sm" onClick={() => navigate("/main/setting/about/licenses")} data-testid="open-licenses">
+                        {t("settings.licenses")}
+                    </Button>
                 </div>
             </div>
         </div>

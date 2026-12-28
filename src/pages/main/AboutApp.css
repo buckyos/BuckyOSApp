@@ -35,3 +35,27 @@
     text-align: center;
     word-break: break-word;
 }
+
+.about-app-licenses {
+    margin-top: 20px;
+}
+
+.license-text > summary {
+    cursor: pointer;
+    user-select: none;
+}
+
+.license-text[open] > summary > svg {
+    transform: rotate(90deg);
+}
+
+.license-text > pre {
+    margin: 0;
+    padding: 12px;
+    border-top: 1px solid var(--cp-border);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
