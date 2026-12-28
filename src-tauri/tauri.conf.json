@@ -29,7 +29,7 @@
         }
     },
     "bundle": {
-        "license": "AGPL-3.0-only",
+        "license": "Apache-2.0",
         "licenseFile": "../LICENSE",
         "resources": {
             "../LICENSE": "licenses/LICENSE",
