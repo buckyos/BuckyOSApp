@@ -2,7 +2,7 @@
 // its color when it has none. Drawn here because the page already has the picture (with the
 // client's session), reads every image format and knows the tile's look; the native side only
 // gets a PNG.
-import { initialOf } from "@buckyos-desktop/presentation/model.ts";
+import { initialOf } from "@buckyos/desktop-shared/presentation/model";
 import { toneOf } from "../../components/ui/Avatar";
 import { directImage, loadZoneImage } from "../zone/images";
 

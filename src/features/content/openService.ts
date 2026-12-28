@@ -16,10 +16,10 @@ import {
     type OpenRequest,
     type ShareMessage,
 } from "buckyos/content";
-import { notificationTarget } from "@buckyos-desktop/activity/notifies.ts";
-import { msgCenterOf } from "@buckyos-desktop/channel.ts";
-import { activityPath, notifyPath, type ActivityEntry } from "@buckyos-desktop/activity/model.ts";
-import { workspaceTarget } from "@buckyos-desktop/workspaceApps.ts";
+import { notificationTarget } from "@buckyos/desktop-shared/activity/notifies";
+import { msgCenterOf } from "@buckyos/desktop-shared/channel";
+import { activityPath, notifyPath, type ActivityEntry } from "@buckyos/desktop-shared/activity/model";
+import { workspaceTarget } from "@buckyos/desktop-shared/workspaceApps";
 import { appName, appOfUrl, findApp, keepWorkspaces, pagePath, pageUrl, readCatalog, type AppCatalog, type AppEntry, type WorkspaceLoads } from "../apps/catalog";
 import { zoneChannel, zoneClients } from "../zone/channel";
 import { zoneIdentityKey, zoneTitle, type ZoneView } from "../zone/types";

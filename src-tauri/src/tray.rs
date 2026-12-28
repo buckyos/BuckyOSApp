@@ -13,8 +13,8 @@
 // - "Open BuckyOS App" is handled directly in Rust (just show + focus).
 // - "Quit BuckyOS App" is also handled in Rust (clean app exit).
 //
-// Service state is read from the vendored `node_control` module
-// (originally from buckyos-api). `node_control::node_check` runs the
+// Service state comes from the `buckyos-node-control` crate, which
+// BuckyOS's own tools use too. `node_control::node_check` runs the
 // real probe (process scan, TCP, launchctl/systemctl/schtasks query)
 // and `node_start` / `node_stop` route through the appropriate
 // host-control model internally — the tray layer just calls them.
@@ -27,6 +27,10 @@ use std::sync::{
 };
 use std::time::Duration;
 
+use buckyos_node_control::{
+    self as node_control, NodeCheckOptions, NodeCheckReport, NodeFaultLevel, NodeHostControlModel,
+    NodeStartRequest, NodeStopRequest,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{
     image::Image,
@@ -41,10 +45,6 @@ use tauri::{
 use crate::error::{CommandErrors, CommandResult};
 use crate::notify::model::Alert;
 use crate::notify::NotifyManager;
-use crate::node_control::{
-    self, NodeCheckOptions, NodeCheckReport, NodeFaultLevel, NodeHostControlModel,
-    NodeStartRequest, NodeStopRequest,
-};
 
 pub const TRAY_ID: &str = "buckyos-tray";
 pub const TRAY_ACTION_EVENT: &str = "buckyos://tray-action";

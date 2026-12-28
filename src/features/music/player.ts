@@ -3,8 +3,8 @@
 // while the window is hidden. It belongs to one Zone and one user of it at a time: switching stops
 // it, and it comes back paused where it was. Ported from the Shell's music widget.
 import { NfspError } from "buckyos/nfsp";
-import { newShuffleSeed, playOrder, resumePoint, trackAlbum, trackTitle, type PlayOrder } from "@buckyos-desktop/music/playlist.ts";
-import { ZoneFolders } from "@buckyos-desktop/music/zoneFolders.ts";
+import { newShuffleSeed, playOrder, resumePoint, trackAlbum, trackTitle, type PlayOrder } from "@buckyos/desktop-shared/music/playlist";
+import { ZoneFolders } from "@buckyos/desktop-shared/music/zoneFolders";
 import { zoneChannel } from "../zone/channel";
 import { mediaUrl } from "./mediaUrl";
 import { deviceStore, type MusicSettings, type MusicStore } from "./store";

@@ -1,8 +1,8 @@
 // The signed-in user's picture: once the client is signed in to the Zone, the one the Zone keeps in their
 // profile (what the Zone's own pages show); the identity's own picture before that and without a Zone.
 import React from "react";
-import { callControlPanel } from "@buckyos-desktop/controlPanel/call.ts";
-import { presentUser, textValue } from "@buckyos-desktop/presentation/model.ts";
+import { callControlPanel } from "@buckyos/desktop-shared/controlPanel/call";
+import { presentUser, textValue } from "@buckyos/desktop-shared/presentation/model";
 import { useI18n } from "../../i18n";
 import { useDidContext } from "../did/DidContext";
 import { getIdentityAvatar, getIdentityDid, getIdentityDisplayName } from "../did/identityView";

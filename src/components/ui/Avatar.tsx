@@ -1,5 +1,5 @@
 import React from "react";
-import { initialOf } from "@buckyos-desktop/presentation/model.ts";
+import { initialOf } from "@buckyos/desktop-shared/presentation/model";
 
 const TONES = [
     "var(--cp-app-blue)",

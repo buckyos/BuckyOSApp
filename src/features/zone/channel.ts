@@ -2,7 +2,7 @@
 // token reaches the page, and every one names its Zone.
 import { invoke } from "@tauri-apps/api/core";
 import { createZoneClients, type ZoneClients } from "buckyos";
-import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
+import type { ZoneChannel } from "@buckyos/desktop-shared/channel";
 import { parseCommandError } from "../../utils/commandError";
 
 interface FetchResponse {

@@ -1,8 +1,8 @@
 import React from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { readDesktopState } from "@buckyos-desktop/controlPanel/desktopState.ts";
-import { normalizeAccent } from "@buckyos-desktop/appearance/accent.ts";
-import { APPEARANCE_STATE_KEY } from "@buckyos-desktop/appearance/model.ts";
+import { readDesktopState } from "@buckyos/desktop-shared/controlPanel/desktopState";
+import { normalizeAccent } from "@buckyos/desktop-shared/appearance/accent";
+import { APPEARANCE_STATE_KEY } from "@buckyos/desktop-shared/appearance/model";
 import { useDidContext } from "../did/DidContext";
 import { getIdentityDid } from "../did/identityView";
 import { resolveOwnerZones } from "./ownerZones";

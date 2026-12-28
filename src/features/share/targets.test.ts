@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACE_SCHEMA, type ContentRegistry } from "buckyos/content";
-import type { WorkspaceAppItem } from "@buckyos-desktop/workspaceApps.ts";
+import type { WorkspaceAppItem } from "@buckyos/desktop-shared/workspaceApps";
 import { buildCatalog } from "../apps/catalog";
 import { sharedItems } from "./content";
 import { markUsed, shareTargets, shownTargets, usedTargets } from "./targets";

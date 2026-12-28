@@ -1,5 +1,5 @@
 // The phone's one title row (buckyos proposals/mobile-app-frame §3): drawn by the client over an app's
-// content view, a tab's view or one of its own pages, from the shared model (`@buckyos-desktop/appframe`).
+// content view, a tab's view or one of its own pages, from the shared model (`@buckyos/desktop-shared/appframe`).
 //   ( avatar | back · list? )      title ▾ / subtitle      ( search? · more · minimize )   + second row
 // The title opens the page's title menu, or only tells the page when it pulls down a panel of its own; an address
 // row may end with a button of the page's.
@@ -11,7 +11,7 @@
 import React from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, CircleMinus, Ellipsis, Globe, Lock, PanelLeft, Search, X } from "lucide-react";
 import type { HeaderAction, HeaderEvent, HeaderSecondRow } from "buckyos/app-frame";
-import type { HeaderMenuEntry, HeaderModel } from "@buckyos-desktop/appframe/header.ts";
+import type { HeaderMenuEntry, HeaderModel } from "@buckyos/desktop-shared/appframe/header";
 import { Avatar } from "../../components/ui/Avatar";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Dot } from "../../components/ui/States";

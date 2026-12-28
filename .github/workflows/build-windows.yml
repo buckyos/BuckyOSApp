@@ -20,19 +20,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      # The client shares sources with the Desktop (README, "Shared sources").
-      - name: Checkout shared sources
-        uses: actions/checkout@v4
-        with:
-          repository: buckyos/buckyos
-          ref: main
-          path: .buckyos
-          sparse-checkout: src/frame/desktop/src/shared
-      - name: Record the shared sources' commit
-        shell: bash
-        run: |
-          commit="$(git -C .buckyos rev-parse HEAD)"
-          echo "Shared sources: buckyos@$commit" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
@@ -57,6 +44,9 @@ jobs:
       - name: Build BuckyOSApp
         # The frontend build updates pnpm dependencies and can rewrite tauri.cmd while it is running.
         run: node ./node_modules/@tauri-apps/cli/tauri.js build --no-bundle --no-sign --target ${{ inputs.arch }}-pc-windows-msvc -- --locked
+      - name: Record the shared packages' versions
+        shell: bash
+        run: node .github/scripts/record-shared-packages.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Prepare staged payload
         shell: pwsh
         env:

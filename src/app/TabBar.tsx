@@ -1,7 +1,7 @@
 import React from "react";
 import { NavLink } from "react-router-dom";
 import { Bell, House, LayoutGrid, Settings } from "lucide-react";
-import { badgeLabel } from "@buckyos-desktop/activity/model.ts";
+import { badgeLabel } from "@buckyos/desktop-shared/activity/model";
 import { useUnread } from "../features/notify/useUnread";
 import { useZones } from "../features/zone/ZoneContext";
 import { useI18n } from "../i18n";

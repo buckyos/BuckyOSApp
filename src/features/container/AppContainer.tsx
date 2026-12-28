@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import type { HeaderEvent } from "buckyos/app-frame";
-import { headerKind, headerModel, type HeaderMenuEntry } from "@buckyos-desktop/appframe/header.ts";
+import { headerKind, headerModel, type HeaderMenuEntry } from "@buckyos/desktop-shared/appframe/header";
 import { useI18n } from "../../i18n";
 import { findApp } from "../apps/catalog";
 import { useCatalog } from "../apps/useCatalog";

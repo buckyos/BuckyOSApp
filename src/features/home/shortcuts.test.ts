@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addShortcut, loadShortcuts, moveShortcut, nearestIndex, pinnedFirst, readShortcuts, removeShortcut, saveShortcuts, shortcutEntries, shortcutId } from "./shortcuts";
 import { buildCatalog, findApp, type AppCatalog, type AppEntry } from "../apps/catalog";
-import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
+import type { ZoneChannel } from "@buckyos/desktop-shared/channel";
 
 const entry = (id: string, instance = id): AppEntry => ({
     id,

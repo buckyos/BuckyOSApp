@@ -290,7 +290,7 @@ html[data-content-view] .shell {
     row-gap: 8px;
 }
 
-/* ── The one title row (buckyos proposals/mobile-app-frame §3; sizes in @buckyos-desktop/appframe/metrics) ── */
+/* ── The one title row (buckyos proposals/mobile-app-frame §3; sizes in @buckyos/desktop-shared/appframe/metrics) ── */
 
 .sys-header {
     position: relative;

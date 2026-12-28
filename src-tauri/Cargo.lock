@@ -550,6 +550,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "buckyos-node-control"
+version = "0.1.0"
+source = "git+https://github.com/buckyos/buckyos-client-libs.git?branch=main#c85f2e37c8ec3c9021971257ba290dd3687639ca"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "buckyosapp"
 version = "0.1.0"
 dependencies = [
@@ -560,6 +570,7 @@ dependencies = [
  "bitcoin",
  "block2",
  "buckyos-kit",
+ "buckyos-node-control",
  "futures",
  "hex",
  "http",

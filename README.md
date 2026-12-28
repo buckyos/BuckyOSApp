@@ -31,11 +31,16 @@ builds for the simulator into `src-tauri/gen/apple/build/arm64-sim/BuckyOS.app`;
 - `gen/apple/ShareExtension` receives what other apps share: a target of its own (`com.buckyos.buckyosapp.share`) that meets the client in the App Group `group.com.buckyos.buckyosapp`, so signing for a device needs both in the developer account. Tauri does not know its `Info.plist`: a new version of the client has to be entered there by hand.
 - `project.yml` is what `project.pbxproj` was generated from; without xcodegen, change both.
 
-## Shared sources
+## Shared packages
 
-The client uses some sources of the [buckyos](https://github.com/buckyos/buckyos) Desktop as they are (Zone API wrappers, Activity, appearance, design tokens): `@buckyos-desktop/*` is `src/frame/desktop/src/shared/*` of a buckyos checkout next to this repository (branch `main`), or of `.buckyos/` inside it, which is what CI checks out. They are referenced, never copied; change them in buckyos. The WebSDK (npm package `buckyos`) both sides import is this project's copy. Building fails with a message when no checkout is found.
+What the client has in common with the [buckyos](https://github.com/buckyos/buckyos) Desktop and node tools comes from [buckyos-client-libs](https://github.com/buckyos/buckyos-client-libs) (Apache-2.0); no buckyos checkout is needed:
 
-Order of releases: the WebSDK is published first, then buckyos, then this repository.
+- `@buckyos/desktop-shared` (npm): Zone API wrappers, Activity, appearance, design tokens. It uses this project's copy of the WebSDK (npm package `buckyos`).
+- `buckyos-node-control` (Cargo, desktop only): starting, stopping and querying the local BuckyOS. It is a Git dependency on branch `main`; `cargo update -p buckyos-node-control` moves `Cargo.lock` to a newer commit.
+
+Change them there; its README has how to try a change here before it is released.
+
+Order of releases: the WebSDK, then buckyos-client-libs, then this repository. The summary of each CI build lists the versions it used.
 
 ## 应用图标
 

@@ -1,6 +1,6 @@
 import React from "react";
 import { FolderOpen, Music, Pause, Play, Shuffle, SkipBack, SkipForward, X } from "lucide-react";
-import { folderName, formatTime, trackAlbum, trackTitle } from "@buckyos-desktop/music/playlist.ts";
+import { folderName, formatTime, trackAlbum, trackTitle } from "@buckyos/desktop-shared/music/playlist";
 import { Button, IconButton } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { Spinner, StateText } from "../../components/ui/States";

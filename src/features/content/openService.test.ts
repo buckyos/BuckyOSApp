@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { buildCatalog, findApp, readCatalog } from "../apps/catalog";
-import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
+import type { ZoneChannel } from "@buckyos/desktop-shared/channel";
 import type { ZoneView } from "../zone/types";
 import { OpenService, type OpenServiceOptions } from "./openService";
 import { OpenError, type OpenViewRequest, type ViewInfo } from "./types";

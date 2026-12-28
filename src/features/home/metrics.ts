@@ -1,5 +1,5 @@
 import React from "react";
-import { readSystemMetrics, type SystemMetrics } from "@buckyos-desktop/controlPanel/systemMetrics.ts";
+import { readSystemMetrics, type SystemMetrics } from "@buckyos/desktop-shared/controlPanel/systemMetrics";
 import { zoneChannel } from "../zone/channel";
 import { pageEnvironment } from "../zone/retry";
 import type { ZoneView } from "../zone/types";

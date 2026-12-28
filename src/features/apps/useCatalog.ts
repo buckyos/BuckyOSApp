@@ -1,5 +1,5 @@
 import React from "react";
-import { workspaceAppId, workspaceIdFromAppId } from "@buckyos-desktop/workspaceApps.ts";
+import { workspaceAppId, workspaceIdFromAppId } from "@buckyos/desktop-shared/workspaceApps";
 import type { ViewInfo } from "../content/types";
 import { clientRuntime } from "../content/clientRuntime";
 import { createRetry, type Retry } from "../zone/retry";

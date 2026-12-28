@@ -42,19 +42,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      # The client shares sources with the Desktop (README, "Shared sources").
-      - name: Checkout shared sources
-        uses: actions/checkout@v4
-        with:
-          repository: buckyos/buckyos
-          ref: main
-          path: .buckyos
-          sparse-checkout: src/frame/desktop/src/shared
-      - name: Record the shared sources' commit
-        shell: bash
-        run: |
-          commit="$(git -C .buckyos rev-parse HEAD)"
-          echo "Shared sources: buckyos@$commit" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -130,6 +117,10 @@ jobs:
           "$build_tools/aapt2" dump badging "$apk" >/dev/null
           cp "$apk" "$RUNNER_TEMP/buckyosapp-android-arm64-$ARTIFACT_VERSION.apk"
           chmod 0644 "$RUNNER_TEMP/buckyosapp-android-arm64-$ARTIFACT_VERSION.apk"
+
+      - name: Record the shared packages' versions
+        shell: bash
+        run: node .github/scripts/record-shared-packages.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload signed APK Artifact
         uses: actions/upload-artifact@v4

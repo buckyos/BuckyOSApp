@@ -1,9 +1,9 @@
 import React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Bell, House, MessageCircle, Newspaper, Plus, Settings } from "lucide-react";
-import { badgeLabel } from "@buckyos-desktop/activity/model.ts";
-import { nextScrollHide, scrollHideStart, watchScrollWithin } from "@buckyos-desktop/appframe/scrollHide.ts";
-import { footerMetrics } from "@buckyos-desktop/appframe/metrics.ts";
+import { badgeLabel } from "@buckyos/desktop-shared/activity/model";
+import { nextScrollHide, scrollHideStart, watchScrollWithin } from "@buckyos/desktop-shared/appframe/scrollHide";
+import { footerMetrics } from "@buckyos/desktop-shared/appframe/metrics";
 import { CreateSheet } from "../../features/create/CreateSheet";
 import { useKeyboardOpen } from "../../features/container/insets";
 import { clientRuntime } from "../../features/content/clientRuntime";

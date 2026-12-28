@@ -1,5 +1,5 @@
 import { sn } from "buckyos";
-import { snUsernameFormatError } from "@buckyos-desktop/snUsername.ts";
+import { snUsernameFormatError } from "@buckyos/desktop-shared/snUsername";
 import type { OwnerDocument } from "../features/did/types";
 import { getServiceEndpoints, setServiceEndpointsForTests } from "./endpoints";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { NfspError } from "buckyos/nfsp";
-import type { SavedPlayback } from "@buckyos-desktop/music/playlist.ts";
+import type { SavedPlayback } from "@buckyos/desktop-shared/music/playlist";
 import { mediaUrl } from "./mediaUrl";
 import { MusicPlayer, type MusicZone } from "./player";
 import { parseSettings, type MusicSettings, type MusicStore } from "./store";

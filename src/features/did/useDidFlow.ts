@@ -30,7 +30,7 @@ import {
     snUsernameFormatError,
     snUsernameRejection,
     type SnUsernameResult,
-} from "@buckyos-desktop/snUsername.ts";
+} from "@buckyos/desktop-shared/snUsername";
 import { AUTO_REGION } from "../sn/snRegion";
 import { useSnRegion } from "../sn/useSnRegion";
 import {
