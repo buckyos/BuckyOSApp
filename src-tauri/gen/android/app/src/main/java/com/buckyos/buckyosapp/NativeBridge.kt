@@ -2,6 +2,7 @@ package com.buckyos.buckyosapp
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.buckyos.buckyosapp.content.Folders
 import com.buckyos.buckyosapp.notify.NotifyService
 
 /**
@@ -58,6 +59,9 @@ object NativeBridge {
   @JvmStatic fun secretSet(key: String, value: ByteArray) = Secrets.set(context, key, value)
 
   @JvmStatic fun secretDelete(key: String) = Secrets.delete(context, key)
+
+  /** A folder the user chose, by its documents; waits for the storage. */
+  @JvmStatic fun folder(json: String): String = Folders.run(context, json)
 
   @JvmStatic fun serviceAlert(json: String) = NotifyService.alert(context, json)
 

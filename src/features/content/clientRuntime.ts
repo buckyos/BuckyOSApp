@@ -15,6 +15,7 @@ import * as notifyApi from "../notify/api";
 import type { Alert } from "../notify/types";
 import { zoneIdentityKey, type ZoneView } from "../zone/types";
 import * as api from "./api";
+import type { Download } from "./api";
 import { tabOfView, type PhoneTab } from "./phoneTabs";
 import { FrameHosts, type HostedView } from "./frameHosts";
 import { readLink } from "./openUrl";
@@ -46,7 +47,7 @@ export interface RuntimeSnapshot {
     signIn: string | null;
     /** The last thing that could not be opened. */
     failure: { reason: OpenFailure; zone?: string; app?: string; detail?: string; at: number } | null;
-    download: { name: string | null; path: string | null; success: boolean; at: number } | null;
+    download: (Download & { at: number }) | null;
     /** Phone: what other apps share with the client. */
     share: ShareState;
 }
@@ -224,7 +225,7 @@ export class ClientRuntime {
             void this.openLink(url);
         });
         await on<{ zone: string }>(api.SIGN_IN_EVENT, ({ zone }) => this.patch({ signIn: zone }));
-        await on<{ name: string | null; path: string | null; success: boolean }>(api.DOWNLOAD_EVENT, (download) =>
+        await on<Download>(api.DOWNLOAD_EVENT, (download) =>
             this.patch({ download: { ...download, at: Date.now() } })
         );
         await on<Alert>(notifyApi.ACTIVATE_EVENT, (alert) => void this.openAlert(alert));

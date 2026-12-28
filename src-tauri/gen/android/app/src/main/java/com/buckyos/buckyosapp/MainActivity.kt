@@ -20,12 +20,14 @@ import androidx.core.view.updatePadding
 import com.buckyos.buckyosapp.audio.RecorderService
 import com.buckyos.buckyosapp.content.ContainerLayout
 import com.buckyos.buckyosapp.content.FileChooser
+import com.buckyos.buckyosapp.content.FolderChooser
 import com.buckyos.buckyosapp.content.PermissionAsker
 import com.buckyos.buckyosapp.content.Shares
 
 class MainActivity : TauriActivity() {
   // Results of other activities must be registered before this one starts.
   val fileChooser = FileChooser(this)
+  val folderChooser = FolderChooser(this)
   val microphone = PermissionAsker.microphone(this)
   val notifications = PermissionAsker.notifications(this)
   val localNetwork = PermissionAsker.localNetwork(this)

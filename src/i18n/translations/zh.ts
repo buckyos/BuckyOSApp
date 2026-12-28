@@ -621,6 +621,8 @@ export default {
         file: "文件",
         downloaded: "已下载：{{name}}",
         download_failed: "下载失败：{{name}}",
+        downloaded_partly: "已下载：{{name}}。有 {{count}} 项未包含，可在“文件”中查看。",
+        download_unfinished: "下载没有完成：{{name}}。请在“文件”中查看原因并重试。",
         failure: {
             zone_not_found: "这个 Zone 不在你的列表里。",
             no_share: "{{app}} 还不能接收其他应用分享的内容。",

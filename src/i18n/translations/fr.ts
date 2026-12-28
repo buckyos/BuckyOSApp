@@ -579,6 +579,8 @@ const fr = {
         file: "Fichier",
         downloaded: "Téléchargé : {{name}}",
         download_failed: "Échec du téléchargement : {{name}}",
+        downloaded_partly: "Téléchargé : {{name}}. Éléments non inclus : {{count}}. Fichiers en donne la liste.",
+        download_unfinished: "Le téléchargement n’est pas terminé : {{name}}. Ouvrez Fichiers pour voir pourquoi et réessayer.",
         failure: {
             zone_not_found: "Cette Zone n’est pas dans votre liste.",
             no_share: "{{app}} ne peut pas encore recevoir ce que partagent d’autres apps.",

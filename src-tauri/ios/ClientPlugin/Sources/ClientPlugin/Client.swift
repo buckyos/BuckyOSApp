@@ -24,6 +24,7 @@ final class Client: NSObject {
   private let recorder = Recorder()
   let downloads = Downloads()
   let shares = Shares()
+  let folders = Folders()
   private var mainNavigation: MainNavigation?
   /// The local pages' process ended while the app was in the background: they load again when it comes back.
   private var reloadOnWake = false
@@ -478,6 +479,40 @@ final class Client: NSObject {
 
   func labelsChanged(_ invoke: Invoke) {
     shares.labelsChanged()
+    invoke.resolve()
+  }
+
+  // ---- downloads into a folder ----
+
+  /// The folder the user chooses; no `folder` when the choice is dismissed.
+  func chooseFolder(_ invoke: Invoke) {
+    guard let top = self.top else {
+      invoke.resolve([:])
+      return
+    }
+    folders.choose(on: top) { url in
+      guard let url else {
+        invoke.resolve([:])
+        return
+      }
+      do {
+        invoke.resolve(["folder": try Folders.bookmark(url), "name": Folders.name(url)])
+      } catch {
+        invoke.reject(error.localizedDescription)
+      }
+    }
+  }
+
+  func openFolder(_ invoke: Invoke) {
+    do {
+      invoke.resolve(["path": try folders.enter(arguments(invoke)["folder"] as? String ?? "").path])
+    } catch {
+      invoke.reject(error.localizedDescription)
+    }
+  }
+
+  func leaveFolder(_ invoke: Invoke) {
+    folders.leave(arguments(invoke)["folder"] as? String ?? "")
     invoke.resolve()
   }
 

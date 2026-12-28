@@ -7,6 +7,7 @@ import { Button, IconButton } from "../components/ui/Button";
 import { askConfirm, ConfirmHost } from "../components/ui/confirm";
 import { Dot } from "../components/ui/States";
 import { backInView, backTarget } from "../features/container/back";
+import type { Download } from "../features/content/api";
 import { clientRuntime } from "../features/content/clientRuntime";
 import { ResetOwnerPasswordDialog } from "../features/zone/ResetOwnerPasswordDialog";
 import { ChooseAppDialog } from "../features/content/ChooseAppDialog";
@@ -224,12 +225,17 @@ export const RuntimeHost: React.FC = () => {
                             ) : null
                         }
                     >
-                        {t(runtime.download.success ? "open.downloaded" : "open.download_failed", { name: runtime.download.name ?? t("open.file") })}
+                        {t(downloadText(runtime.download), { name: runtime.download.name ?? t("open.file"), count: runtime.download.omitted ?? 0 })}
                     </Toast>
                 ) : null}
             </div>
         </>
     );
+};
+
+const downloadText = (download: Download) => {
+    if (!download.success) return download.files ? "open.download_unfinished" : "open.download_failed";
+    return download.omitted ? "open.downloaded_partly" : "open.downloaded";
 };
 
 const Toast: React.FC<React.PropsWithChildren<{ tone: "ok" | "bad"; onClose: () => void; action?: React.ReactNode }>> = ({

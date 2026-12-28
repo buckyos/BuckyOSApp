@@ -15,7 +15,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use super::{platform, share, ActivationView, Layout, MobileView, MobileViewChanged, NativeStatus, Overlay, Rect, ViewStatus, ACTIVATION_CLOSED_EVENT, ACTIVATION_FAILED_EVENT};
 use crate::content::bridge::{self, BridgeError, Caller, Env};
-use crate::content::policy::{self, Navigation, ViewPlace};
+use crate::content::policy::{self, is_system_page, Navigation, ViewPlace};
 use crate::content::shelf::{page_path, profile_name, to_discard, Shelved, MAX_KEPT};
 use crate::content::{OpenUrlRequest, OpenView, ViewInfo, OPEN_URL_EVENT, VIEW_EVENT};
 use crate::error::{CommandErrors, CommandResult};
@@ -354,7 +354,7 @@ async fn make(app: &AppHandle, view: &View) -> Result<(), BridgeError> {
         form_factor: "mobile",
         platform: bridge::PLATFORM,
         client_version: &version,
-        capabilities: bridge::capabilities(),
+        capabilities: bridge::capabilities(is_system_page(view.launch.is_some(), &view.page_host, &view.zone_host)),
         zone: &view.info.zone,
         app: &view.info.app,
         app_instance: &view.info.app_instance,
@@ -795,6 +795,7 @@ async fn dispatch(app: &AppHandle, id: &str, origin: &str, main_frame: bool, nam
             zone_label: host.clone(),
             host,
             activation: true,
+            system: false,
             app: String::new(),
             app_instance: String::new(),
             title: String::new(),
@@ -817,6 +818,7 @@ async fn dispatch(app: &AppHandle, id: &str, origin: &str, main_frame: bool, nam
     if !own || !is_listed(app, &view.info.account, host) {
         return Err(denied());
     }
+    let system = is_system_page(view.launch.is_some(), host, &view.zone_host);
     let caller = Caller {
         view: view.info.id,
         account: view.info.account,
@@ -827,6 +829,7 @@ async fn dispatch(app: &AppHandle, id: &str, origin: &str, main_frame: bool, nam
         app: view.info.app,
         app_instance: view.info.app_instance,
         title: view.request.title,
+        system,
     };
     bridge::dispatch(app, &caller, name, payload).await
 }
@@ -834,6 +837,16 @@ async fn dispatch(app: &AppHandle, id: &str, origin: &str, main_frame: bool, nam
 /// Runs a script in a view's page.
 pub async fn eval(id: &str, script: String) {
     tell("eval", json!({ "id": id, "script": script })).await;
+}
+
+/// Hands an event to the page of a view; false when it is closed.
+pub fn emit<R: Runtime>(_app: &AppHandle<R>, id: &str, event: &str, payload: &Value) -> bool {
+    let live = app().and_then(|app| views(app).get(id)).is_some_and(|view| view.live);
+    if live {
+        let (id, script) = (id.to_string(), bridge::emit_script(event, payload));
+        spawn(async move { eval(&id, script).await });
+    }
+    live
 }
 
 pub fn has_view(id: &str) -> bool {

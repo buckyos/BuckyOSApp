@@ -568,6 +568,8 @@ export default {
         file: "Файл",
         downloaded: "Загружено: {{name}}",
         download_failed: "Не удалось загрузить: {{name}}",
+        downloaded_partly: "Загружено: {{name}}. Не вошло элементов: {{count}}. Их список — в «Файлах».",
+        download_unfinished: "Загрузка не завершена: {{name}}. Откройте «Файлы», чтобы узнать причину и повторить.",
         failure: {
             zone_not_found: "Этой Zone нет в вашем списке.",
             no_share: "{{app}} пока не принимает содержимое из других приложений.",

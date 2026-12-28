@@ -579,6 +579,8 @@ const es = {
         file: "Archivo",
         downloaded: "Descargado: {{name}}",
         download_failed: "Error al descargar: {{name}}",
+        downloaded_partly: "Descargado: {{name}}. Elementos no incluidos: {{count}}. Archivos los muestra.",
+        download_unfinished: "La descarga no terminó: {{name}}. Abre Archivos para ver el motivo e intentarlo de nuevo.",
         failure: {
             zone_not_found: "Esta Zone no está en tu lista.",
             no_share: "{{app}} aún no puede recibir lo que comparten otras apps.",

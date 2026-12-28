@@ -568,6 +568,8 @@ export default {
         file: "파일",
         downloaded: "다운로드됨: {{name}}",
         download_failed: "다운로드 실패: {{name}}",
+        downloaded_partly: "다운로드됨: {{name}}. 포함되지 않은 항목: {{count}}개. 파일 앱에서 확인할 수 있습니다.",
+        download_unfinished: "다운로드가 완료되지 않았습니다: {{name}}. 파일 앱에서 이유를 확인하고 다시 시도하세요.",
         failure: {
             zone_not_found: "이 Zone은 목록에 없습니다.",
             no_share: "{{app}}은(는) 아직 다른 앱에서 공유한 내용을 받을 수 없습니다.",

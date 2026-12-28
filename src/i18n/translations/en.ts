@@ -623,6 +623,8 @@ export default {
         file: "File",
         downloaded: "Downloaded: {{name}}",
         download_failed: "The download failed: {{name}}",
+        downloaded_partly: "Downloaded: {{name}}. Items not included: {{count}}. Files lists them.",
+        download_unfinished: "The download did not finish: {{name}}. Open Files to see why and try again.",
         failure: {
             zone_not_found: "This Zone is not on your list.",
             no_share: "{{app}} cannot take what other apps share yet.",
