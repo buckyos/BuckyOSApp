@@ -1,8 +1,11 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
 use buckyos_kit::BuckyOSMachineConfig;
 use name_lib::{DidDocType, EncodedDocument, DID};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::sync::OnceCell;
 
 use crate::config::get_service_endpoints;
@@ -57,6 +60,52 @@ fn name_client_config(
     machine_config
 }
 
+/// `state_dir`: where name-client keeps what it has resolved. Its own default is BuckyOS's data directory, which is
+/// absent on a phone and may not be the user's to write on a computer; it fails every resolution there.
+async fn open_name_client(
+    config: &BuckyOSMachineConfig,
+    state_dir: Option<PathBuf>,
+) -> Result<name_client::NameClient, name_lib::NSError> {
+    use name_client::{CacheBackend, NameClient, NameClientConfig};
+
+    let mut options = NameClientConfig::default();
+    match state_dir {
+        Some(dir) => options.local_cache_dir = Some(dir.to_string_lossy().into_owned()),
+        None => options.cache_backend = CacheBackend::Memory,
+    }
+    let _ = name_lib::KNOWN_WEB3_BRIDGE_CONFIG.set(config.web3_bridge.clone());
+    let client = NameClient::new(options);
+    register_sources(&client, config)?;
+    client
+        .add_dns_provider(Box::new(name_client::DnsProvider::new(None)))
+        .await;
+    Ok(client)
+}
+
+/// The sources of name-client's `register_default_sources`, with the App's BNS endpoint.
+fn register_sources(
+    client: &name_client::NameClient,
+    config: &BuckyOSMachineConfig,
+) -> Result<(), name_lib::NSError> {
+    use name_client::{BaseHttpProvider, BnsProvider, DnsProvider, Source, WebProvider};
+
+    let bns = BnsProvider::new_with_config(serde_json::json!({ "bns_host": config.bns_host }))?;
+    client.set_method_authority("bns", Arc::new(bns));
+    client.add_method_normal("bns", Arc::new(WebProvider::new()));
+    client.set_method_authority("web", Arc::new(WebProvider::new()));
+    let sn = config
+        .web3_bridge
+        .get("sn")
+        .map(|host| Arc::new(BaseHttpProvider::new(host).with_id("sn-resolver")) as Arc<dyn Source>);
+    for method in ["bns", "web"] {
+        client.add_zone_bootstrap_normal(method, Arc::new(DnsProvider::new(None)));
+        if let Some(sn) = &sn {
+            client.add_method_normal(method, sn.clone());
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn resolve_did(
     app_handle: AppHandle<impl tauri::Runtime>,
@@ -78,46 +127,18 @@ pub async fn resolve_did(
         .filter(|value| !value.is_empty())
         .map(DidDocType::from);
 
-    let endpoints = get_service_endpoints(app_handle)?;
+    let endpoints = get_service_endpoints(app_handle.clone())?;
     let config = name_client_config(
         BuckyOSMachineConfig::load_machine_config(),
         &endpoints.bns_api_url,
     );
+    let state_dir = app_handle
+        .path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join("did_docs"));
     let client = NAME_CLIENT
-        .get_or_try_init(|| async {
-            let _ = name_lib::KNOWN_WEB3_BRIDGE_CONFIG.set(config.web3_bridge.clone());
-            let client = name_client::NameClient::new(name_client::NameClientConfig::default());
-            let provider = name_client::BnsProvider::new_with_config(serde_json::json!({
-                "bns_host": config.bns_host
-            }))?;
-            client.set_method_authority("bns", Box::new(provider)).await;
-            client
-                .set_method_authority("web", Box::new(name_client::WebProvider::new()))
-                .await;
-            client
-                .add_method_supplement("bns", Box::new(name_client::WebProvider::new()))
-                .await;
-            for method in ["bns", "web"] {
-                client
-                    .add_current_zone_bootstrap_supplement(
-                        method,
-                        Box::new(name_client::DnsProvider::new(None)),
-                    )
-                    .await;
-                if let Some(sn_host) = config.web3_bridge.get("sn") {
-                    client
-                        .add_method_supplement(
-                            method,
-                            Box::new(name_client::BaseHttpProvider::new(sn_host)),
-                        )
-                        .await;
-                }
-            }
-            client
-                .add_dns_provider(Box::new(name_client::DnsProvider::new(None)))
-                .await;
-            Ok::<name_client::NameClient, name_lib::NSError>(client)
-        })
+        .get_or_try_init(|| open_name_client(&config, state_dir))
         .await
         .map_err(|error| CommandErrors::internal(format!("name_client_init_failed: {error}")))?;
 
@@ -252,5 +273,52 @@ mod tests {
                 Some("eth.devtests.org")
             );
         }
+    }
+
+    /// A resolver on this machine: the owner document of the one name asked for.
+    fn owner_resolver(name: &str) -> String {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let owner = json!({ "didDocument": {
+            "@context": ["https://www.w3.org/ns/did/v1", "https://buckyos.org/ns/owner/v1"],
+            "id": format!("did:bns:{name}"), "name": name, "display_name": name, "exp": 2112119144u64, "iat": 1796759656u64,
+            "verificationMethod": [{ "type": "Ed25519VerificationKey2020", "id": "#main_key", "controller": format!("did:bns:{name}"),
+                "publicKeyJwk": { "kty": "OKP", "crv": "Ed25519", "x": "lV-BnqdX-6Hwuaix977t9OkUpH41h_1cIv3ZRBTXwXY" } }],
+            "authentication": ["#main_key"], "assertion_method": ["#main_key"], "capabilityInvocation": ["#main_key"]
+        } })
+        .to_string();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{owner}",
+                    owner.len()
+                );
+            }
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn resolves_with_its_own_state_directory_and_without_any() {
+        let resolver = owner_resolver("app-state-dir-test");
+        let config = name_client_config(None, &resolver);
+        let did = DID::from_str("did:bns:app-state-dir-test").unwrap();
+        let dir = std::env::temp_dir().join(format!("buckyosapp-did-docs-{}", std::process::id()));
+        for state_dir in [Some(dir.clone()), None] {
+            let client = open_name_client(&config, state_dir).await.unwrap();
+            let document = client
+                .resolve_did(&did, Some(DidDocType::from("owner".to_string())))
+                .await
+                .unwrap();
+            assert_eq!(document.to_json_value().unwrap()["name"], "app-state-dir-test");
+        }
+        assert!(dir.join("results/host").is_dir());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
