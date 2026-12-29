@@ -66,7 +66,16 @@ jobs:
           $licenseRoot = Join-Path $payloadRoot 'licenses/buckyosapp'
           New-Item -ItemType Directory -Force -Path $licenseRoot | Out-Null
           Copy-Item -Force 'dist/licenses/*' $licenseRoot
-          python .github/scripts/write-install-descriptor.py --component buckyosapp --root $payloadRoot --version $env:PAYLOAD_VERSION --platform $env:PAYLOAD_PLATFORM
+          $redistArch = if ($env:PAYLOAD_PLATFORM -eq 'arm64-windows') { 'arm64' } else { 'x64' }
+          $redist = Join-Path $env:VCToolsRedistDir "vc_redist.$redistArch.exe"
+          if (-not (Test-Path -LiteralPath $redist -PathType Leaf)) {
+            $crt = @(Get-Item -Path (Join-Path $env:VCToolsRedistDir "$redistArch/Microsoft.VC*.CRT/vcruntime140.dll") -ErrorAction Stop)
+            if ($crt.Count -ne 1) { throw "Cannot identify the $redistArch runtime in $env:VCToolsRedistDir" }
+            $redist = $crt[0].FullName
+          }
+          $redistVersion = (Get-Item -LiteralPath $redist -ErrorAction Stop).VersionInfo.FileVersionRaw.ToString()
+          Write-Host "MSVC $env:VCToolsVersion requires VC++ $redistArch $redistVersion ($redist)"
+          python .github/scripts/write-install-descriptor.py --component buckyosapp --root $payloadRoot --version $env:PAYLOAD_VERSION --platform $env:PAYLOAD_PLATFORM --vc-redist-min-version $redistVersion
           if ($LASTEXITCODE -ne 0) {
             throw "Installation descriptor generation failed with exit code $LASTEXITCODE"
           }
