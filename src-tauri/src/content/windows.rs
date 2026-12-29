@@ -14,6 +14,7 @@ use tauri_plugin_store::StoreExt;
 
 use super::bridge::{self, BridgeError, Caller, Env};
 use super::policy::{self, is_system_page, Navigation, ViewPlace};
+use super::saving;
 use super::window_icon::{Icon, TaskbarApp};
 use super::{OpenUrlRequest, OpenView, ViewChanged, ViewInfo, CLOSE_REQUEST_EVENT, OPEN_URL_EVENT, VIEW_EVENT};
 use crate::error::{CommandErrors, CommandResult};
@@ -659,49 +660,12 @@ fn set_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) {
 }
 
 fn on_download<R: Runtime>(webview: &tauri::Webview<R>, event: DownloadEvent<'_>) -> bool {
-    let app = webview.app_handle();
     match event {
-        DownloadEvent::Requested { url, destination } => {
-            let Ok(folder) = app.path().download_dir() else {
-                return true;
-            };
-            let name = destination
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .filter(|name| !name.is_empty())
-                .or_else(|| url.path_segments().and_then(|mut parts| parts.next_back()).map(str::to_string))
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| "download".into());
-            *destination = unused_path(&folder, &name);
-        }
-        DownloadEvent::Finished { path, success, .. } => {
-            let name = path
-                .as_ref()
-                .and_then(|path| path.file_name())
-                .map(|name| name.to_string_lossy().to_string());
-            let _ = app.emit_to(
-                "main",
-                "content://download",
-                json!({ "view": views(app).by_label(webview.label()).map(|view| view.info.id), "name": name, "path": path, "success": success }),
-            );
-        }
+        DownloadEvent::Requested { url, destination } => return saving::begin(webview, &url, destination),
+        DownloadEvent::Finished { url, path, success } => saving::ended(webview.app_handle(), &url, path.as_deref(), success),
         _ => {}
     }
     true
-}
-
-fn unused_path(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
-    let first = folder.join(name);
-    if !first.exists() {
-        return first;
-    }
-    let path = std::path::Path::new(name);
-    let stem = path.file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default();
-    let extension = path.extension().map(|extension| format!(".{}", extension.to_string_lossy())).unwrap_or_default();
-    (2..10_000)
-        .map(|number| folder.join(format!("{stem} ({number}){extension}")))
-        .find(|candidate| !candidate.exists())
-        .unwrap_or(first)
 }
 
 fn on_window_event<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, id: &str, event: &WindowEvent) {
@@ -735,6 +699,7 @@ fn on_window_event<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, id
         WindowEvent::Destroyed => {
             #[cfg(target_os = "windows")]
             super::window_icon::taskbar::forget(window.label());
+            saving::closed(app, window.label());
             let removed = views(app).views.lock().expect("views poisoned").remove(id);
             if let Some(view) = removed {
                 emit_view(app, "closed", view.info);
@@ -1305,15 +1270,5 @@ mod tests {
     fn the_zone_is_part_of_the_title_when_it_matters() {
         assert_eq!(window_title("Notes", Some("Team")), "Notes — Team");
         assert_eq!(window_title("Notes", None), "Notes");
-    }
-
-    #[test]
-    fn downloads_do_not_replace_files() {
-        let folder = std::env::temp_dir().join(format!("buckyosapp-download-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("a.tar.gz"), b"1").unwrap();
-        assert_eq!(unused_path(&folder, "a.tar.gz"), folder.join("a.tar (2).gz"));
-        assert_eq!(unused_path(&folder, "b.txt"), folder.join("b.txt"));
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

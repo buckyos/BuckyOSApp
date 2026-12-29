@@ -105,6 +105,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         app.manage(content::windows::ContentViews::default());
         app.manage(content::prompt::Prompts::default());
         app.manage(content::activation::Activations::default());
+        app.manage(content::saving::Savings::default());
+        content::saving::clean(&handle);
         content::windows::allow_zones(&handle);
         if let Some(window) = app.get_webview_window("main") {
             content::windows::restore_main(&window);
