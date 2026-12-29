@@ -34,11 +34,11 @@ mod config;
 mod content;
 mod deeplink;
 mod did;
+mod download;
 mod error;
 mod http_client;
 #[cfg(target_os = "ios")]
 mod ios_webview;
-#[cfg(any(mobile, test))]
 mod json_file;
 #[cfg(desktop)]
 mod lifecycle;
@@ -77,6 +77,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let zones = zone::ZoneManager::load(&handle, secrets(&handle))?;
     app.manage(notifications);
     app.manage(zones);
+    app.manage(download::Downloads::default());
     route::client::attach(&handle);
 
     {
@@ -136,6 +137,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     zone::resume(&handle);
+    download::resume(&handle);
     notify::sync_soon(&handle);
     Ok(())
 }

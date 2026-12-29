@@ -58,6 +58,8 @@ pub struct Caller {
     #[cfg_attr(desktop, allow(dead_code))]
     pub app_instance: String,
     pub title: String,
+    /// A page of the Zone itself, such as Files, as the client opened it (`policy::is_system_page`).
+    pub system: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,8 +91,11 @@ pub const PLATFORM: &str = if cfg!(target_os = "windows") {
     "linux"
 };
 
-pub fn capabilities() -> Vec<&'static str> {
+pub fn capabilities(system: bool) -> Vec<&'static str> {
     let mut list = vec!["app.open"];
+    if system {
+        list.push(crate::download::CAPABILITY);
+    }
     if cfg!(desktop) {
         list.extend(["notify.system", "window.native", "audio.background", "media.session"]);
     }
@@ -175,6 +180,7 @@ pub async fn dispatch<R: Runtime>(app: &AppHandle<R>, caller: &Caller, name: &st
         "resolve_did" => Ok(did::bridge_resolve(app, &payload).await),
         "openExternalUrl" => Ok(open_external(app, &payload)),
         "signJsonWithActiveDid" => Ok(super::platform::sign_json(app, caller, &payload).await),
+        _ if name.starts_with("files.download.") => crate::download::dispatch(app, caller, name, payload).await,
         _ if name.starts_with("audio.") => crate::audio::dispatch(app, caller, name, payload).await,
         _ => Err(BridgeError::unsupported(name)),
     }

@@ -582,6 +582,8 @@ const de = {
         file: "Datei",
         downloaded: "Heruntergeladen: {{name}}",
         download_failed: "Download fehlgeschlagen: {{name}}",
+        downloaded_partly: "Heruntergeladen: {{name}}. Nicht enthaltene Elemente: {{count}}. Sie stehen in „Dateien“.",
+        download_unfinished: "Der Download wurde nicht abgeschlossen: {{name}}. Öffne „Dateien“, um den Grund zu sehen und es erneut zu versuchen.",
         failure: {
             zone_not_found: "Diese Zone steht nicht auf deiner Liste.",
             no_share: "{{app}} kann noch nichts annehmen, was andere Apps teilen.",

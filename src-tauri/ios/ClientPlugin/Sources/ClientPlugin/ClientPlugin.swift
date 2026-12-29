@@ -36,6 +36,9 @@ final class ClientPlugin: Plugin {
   @objc public func giveShare(_ invoke: Invoke) { run(invoke) { $0.giveShare } }
   @objc public func dropShare(_ invoke: Invoke) { run(invoke) { $0.dropShare } }
   @objc public func labelsChanged(_ invoke: Invoke) { run(invoke) { $0.labelsChanged } }
+  @objc public func chooseFolder(_ invoke: Invoke) { run(invoke) { $0.chooseFolder } }
+  @objc public func openFolder(_ invoke: Invoke) { run(invoke) { $0.openFolder } }
+  @objc public func leaveFolder(_ invoke: Invoke) { run(invoke) { $0.leaveFolder } }
   @objc public func playback(_ invoke: Invoke) { run(invoke) { $0.playback } }
   @objc public func record(_ invoke: Invoke) { run(invoke) { $0.record } }
 }

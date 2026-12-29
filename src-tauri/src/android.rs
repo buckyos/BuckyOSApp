@@ -81,6 +81,15 @@ pub fn service_ended() {
     }
 }
 
+/// Something asked of a folder the user chose (`Folders.kt`). Blocks: the storage is another process.
+pub fn folder(json: &str) -> Result<String, String> {
+    call(|env, class| {
+        let json = env.new_string(json)?;
+        let answer = env.call_static_method(class, "folder", "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&json)])?.l()?;
+        Ok(text(env, &answer.into()))
+    })
+}
+
 /// Files encrypted with a key of the Android Keystore (`Secrets.kt`).
 struct KeystoreBackend;
 

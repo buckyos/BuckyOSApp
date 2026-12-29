@@ -26,7 +26,7 @@
   formFactor: 'desktop' | 'mobile',
   platform: 'windows' | 'macos' | 'linux' | 'android' | 'ios',
   clientVersion: string,
-  capabilities: string[],      // window.native、notify.system、app.open、media.session、audio.background、audio.record、header.native
+  capabilities: string[],      // window.native、notify.system、app.open、media.session、audio.background、audio.record、header.native、files.download
   zone: string,                // Zone DID
   app: string, appInstance: string, windowId: string,
   presentation: 'window' | 'tab',
@@ -34,7 +34,7 @@
 }
 ```
 
-能力可用才列出；应用按能力清单决定用什么，不靠平台名猜。现在各平台列出的：
+能力可用才列出；应用按能力清单决定用什么，不靠平台名猜。`files.download` 只给系统页面，第三方应用的清单里没有。现在各平台列出的：
 
 | 能力 | 桌面 | Android | iOS |
 | --- | --- | --- | --- |
@@ -44,6 +44,7 @@
 | `audio.background` | ✓ | ✓ | ✓ |
 | `audio.record` | | ✓ | ✓ |
 | `header.native` | | ✓ | ✓ |
+| `files.download`（只给系统页面） | ✓ | ✓ | ✓ |
 
 ### `BuckyApi.call(name, payload?): Promise<unknown>`
 
@@ -54,12 +55,58 @@
 | `frame.post` | 把一条 app-frame 消息交给宿主（客户端）。应用用 websdk 的 `AppFrameClient`，不直接调。宿主只认窗口里当前的文档：换了文档（跳到别的页面或别的源）就从头来过，新文档没发过 `frame.hello` 就不算接入，关窗口时不再问它；从往返缓存恢复的页面，或客户端自己的本地页重新加载之后（iOS 在内存不足时会结束它的进程；本地页起来后用事件 `frame.hello` 来问），由桥替它把原来的 `frame.hello` 再发一次 |
 | `audio.background.acquire` / `update` / `release` | 申请、更新、释放后台播放保活，载荷 `{title, artist?, artwork?, playing}`。桌面窗口最小化后本来就继续播放，这三个调用直接成功。Android 起媒体播放类型的前台服务并显示系统媒体控件（声音仍由页面的 `<audio>` 发出），必须在客户端处于前台时第一次申请；控件、耳机按键、拔耳机变成 `audio.background.command`。iOS 显示锁屏和控制中心的媒体控件，声音在后台和锁屏后继续；拔耳机由系统暂停页面的播放。没有 `acquire` 就 `update` 是 `invalid_state` |
 | `audio.record.start / pause / resume / stop / status / list / get / delete` | 录音，能力清单里有 `audio.record` 时可用（现在是 Android 和 iOS）。被来电等打断时状态是 `interrupted`，结束后自动继续。同一时刻整个客户端只有一个录音（`busy`）；第一次用先由客户端的原生对话框问用户，再由系统授权（`denied`）。文件是 ADTS 封装的 AAC（`audio/aac`），按账号、Zone、应用实例隔离，视图关闭时自动结束并保留；进程中途被杀的录音保留已写入的部分，没有 `durationMs` |
+| `files.download.start / state / list / cancel / retry / dismiss` | 把 Zone 里的文件夹和多个文件写进用户在本机选的目录，能力清单里有 `files.download` 时可用，见下文 |
 
 ### `BuckyApi.on(event, handler): () => void`
 
-返回取消订阅的函数。事件：`frame.message`（宿主发来的 app-frame 消息）、`audio.background.command`、`audio.record.state`。
+返回取消订阅的函数。事件：`frame.message`（宿主发来的 app-frame 消息）、`audio.background.command`、`audio.record.state`、`files.download`。
 
 `invoke` 这个名字留给《外部调用协议》。
+
+### 批量下载：`files.download.*`
+
+**只有系统页面能用。** 客户端用自己的会话读文件，这个会话能读到用户的全部文件，所以第三方应用的页面调用一律是 `not_allowed`。是不是系统页面按打开视图时的记录判断：不是作为某个应用实例打开的，并且页面在 Zone 根域上（`content/policy.rs` 的 `is_system_page`）；页面自报的内容不看。
+
+| name | 载荷 | 返回 |
+| --- | --- | --- |
+| `files.download.start` | `{items: {path, name}[]}`，`path` 是 Zone 里的路径，`name` 是用户看到的名称 | 用户选好目录后给状态；关掉选择框给 `null` |
+| `files.download.state` | `{id}` | 状态 |
+| `files.download.list` | 无 | 这个账号在这个 Zone 里正在进行的、失败的，以及结束时没有页面显示过的下载 |
+| `files.download.cancel` | `{id}` | `null`；取消完成后状态变成 `cancelled` |
+| `files.download.retry` | `{id}` | 状态；只对 `failed` 有效，已写好的不再下载 |
+| `files.download.dismiss` | `{id}` | `null`；用户看过结果，不再列出。失败时已写入的内容留在目录里，名称仍是临时名 |
+
+页面只传路径，不传下载地址和令牌。`start` 以后，状态有变化就用事件 `files.download` 发给显示过它的页面：
+
+```ts
+{
+  id: string,
+  state: 'counting' | 'writing' | 'waiting' | 'done' | 'failed' | 'cancelled',  // waiting：连不上 Zone，等连上后接着下
+  folder: string,                                   // 用户选的目录的名称；不给本机的绝对路径
+  items: number, bytes: number, doneItems: number, doneBytes: number,
+  // 结束后才有：
+  omitted?: {path: string, reason: string}[],       // 看得到、但结果里没有的
+  failed?: {path: string, reason: string}[],        // 没有下载成功、可以重试的
+  renamed?: {from: string, to: string}[],
+  error?: {code: string, needed?: number, free?: number, items?: number, maxItems?: number},
+  canRetry?: boolean
+}
+```
+
+- `reason`：`name`（名称里有路径分隔符或是 `..`）、`unreadable`、`denied`、`broken_link`、`directory_link`、`special`、`offline`、`gone`、`unsupported`、`changing`（读的时候一直在变）、`write`（写不进本机）。
+- `error.code`：`no_space`（带 `needed`、`free`，字节）、`too_many`（带 `items`、`maxItems`，上限 100,000 项）、`empty`（没有一项能下载）、`incomplete`（见 `failed`）、`folder`（目录不在了或不能写）、`auth`（要重新登录 Zone）、`internal`。
+
+写入的规则：
+
+- 先统计数量和大小，空间不够或超过上限就不开始。
+- 用户选的每一项先叫 `名称.part`，全部下载结束后才改成正式名称，所以没下完的不会像是完整的。目录里已有同名的，写成 `名称 (2)`，不合并、不覆盖。取消时删除这次写入的内容，别的不动。
+- 部分文件失败时，缺了文件的那一项保留 `.part`，其它项改成正式名称。
+- 本机放不下的名称会改，并列在 `renamed` 里，规则同 websdk 的 `portable_name.ts`。桌面和 iOS 按所选目录实际接受什么来定，Windows 和 Android 一律按 Windows 的规则。
+- 每个文件的所有分段来自同一个版本：读的过程中变了就从头再读，一直在变就算失败。
+- 文件和目录保留 Zone 里的修改时间；Android 的公共存储不让应用改时间，那里是下载的时间。
+- 链接指向文件时保存那个文件的内容；指向目录的不跟随，列在 `omitted` 里。
+- 清单和进度存在客户端的数据目录里（`downloads/`），客户端被结束后，下次启动接着下。
+- 显示它的页面关了，下载不停，结束时改在主窗口提示。
 
 ## 钱包方法
 

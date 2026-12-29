@@ -8,6 +8,17 @@ export const CLOSE_REQUEST_EVENT = "content://close-request";
 export const SIGN_IN_EVENT = "content://sign-in";
 export const DOWNLOAD_EVENT = "content://download";
 
+/** How a download of a page ended. */
+export interface Download {
+    name: string | null;
+    path: string | null;
+    success: boolean;
+    /** One of Files into a folder of this device (`files.download`), whose window is closed: Files knows the details. */
+    files?: boolean;
+    /** How many items it does not contain. */
+    omitted?: number;
+}
+
 export const openView = (view: OpenViewRequest) => invoke<ViewInfo>("content_open", { view });
 export const focusView = (id: string, url?: string) => invoke<ViewInfo>("content_focus", { id, url: url ?? null });
 export const closeView = (id: string) => invoke<void>("content_close", { id });

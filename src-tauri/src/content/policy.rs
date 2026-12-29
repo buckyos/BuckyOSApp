@@ -49,6 +49,12 @@ fn is_workspace_host(host: &str) -> bool {
     host.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("aiws-"))
 }
 
+/// Whether a view shows a page of the Zone itself, such as Files. Installed apps are opened as an instance of theirs
+/// (`is_app`) and on a host of their own; one of the two is enough to be an app's page.
+pub fn is_system_page(is_app: bool, page_host: &str, zone_host: &str) -> bool {
+    !is_app && classify_host(page_host, zone_host) == Some(ZoneHostKind::Root)
+}
+
 /// `main_frame` is `None` where the platform does not tell frames apart.
 pub fn decide(place: &ViewPlace, url: &Url, main_frame: Option<bool>, is_listed_zone: impl Fn(&str) -> bool) -> Navigation {
     match url.scheme() {
@@ -135,6 +141,15 @@ mod tests {
             main_frame,
             |host| host == "carol.example" || host.ends_with(".carol.example"),
         )
+    }
+
+    #[test]
+    fn only_pages_on_the_zone_root_that_are_no_apps_are_the_zones_own() {
+        assert!(is_system_page(false, "bob.example", "bob.example"));
+        assert!(!is_system_page(true, "bob.example", "bob.example"));
+        for host in ["notes.bob.example", "sys.bob.example", "carol.example"] {
+            assert!(!is_system_page(false, host, "bob.example"), "{host}");
+        }
     }
 
     #[test]

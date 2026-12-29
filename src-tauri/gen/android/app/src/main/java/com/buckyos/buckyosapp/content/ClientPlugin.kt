@@ -36,6 +36,7 @@ import com.buckyos.buckyosapp.audio.PlaybackService
 import com.buckyos.buckyosapp.audio.RecorderService
 import com.buckyos.buckyosapp.notify.NotifyService
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
 /** The content views and the other native parts of the client, for the Rust side. */
 @TauriPlugin
@@ -276,6 +277,27 @@ class ClientPlugin(private val activity: Activity) : Plugin(activity) {
   fun dropShare(invoke: Invoke) {
     main.shares.drop(invoke.getArgs().getString("id"))
     invoke.resolve()
+  }
+
+  // ---- downloads into a folder ----
+
+  /** The folder the user chooses; no `folder` when the choice is dismissed. */
+  @Command
+  fun chooseFolder(invoke: Invoke) = onMain {
+    main.folderChooser.open { uri ->
+      if (uri == null) {
+        invoke.resolve(JSObject())
+      } else {
+        thread {
+          val name = try {
+            Folders.nameOf(activity, uri)
+          } catch (_: Exception) {
+            ""
+          }
+          invoke.resolve(JSObject().put("folder", uri.toString()).put("name", name))
+        }
+      }
+    }
   }
 
   // ---- the bridge ----

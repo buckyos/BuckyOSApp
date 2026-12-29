@@ -13,7 +13,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_store::StoreExt;
 
 use super::bridge::{self, BridgeError, Caller, Env};
-use super::policy::{self, Navigation, ViewPlace};
+use super::policy::{self, is_system_page, Navigation, ViewPlace};
 use super::window_icon::{Icon, TaskbarApp};
 use super::{OpenUrlRequest, OpenView, ViewChanged, ViewInfo, CLOSE_REQUEST_EVENT, OPEN_URL_EVENT, VIEW_EVENT};
 use crate::error::{CommandErrors, CommandResult};
@@ -103,7 +103,7 @@ fn views<R: Runtime>(app: &AppHandle<R>) -> State<'_, ContentViews> {
     app.state::<ContentViews>()
 }
 
-fn window_of<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<WebviewWindow<R>> {
+pub fn window_of<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<WebviewWindow<R>> {
     let label = views(app).get(id)?.label;
     app.get_webview_window(&label)
 }
@@ -476,7 +476,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, view: &View, request: &OpenView) -> tau
         form_factor: "desktop",
         platform: bridge::PLATFORM,
         client_version: &app.package_info().version.to_string(),
-        capabilities: bridge::capabilities(),
+        capabilities: bridge::capabilities(is_system_page(view.launch.is_some(), &view.page_host, &view.zone_host)),
         zone: &request.zone,
         app: &request.app,
         app_instance: &request.app_instance,
@@ -1079,6 +1079,7 @@ pub async fn bucky_api_call(
     if !own || !is_listed(&app, &view.info.account, host) {
         return Err(denied());
     }
+    let system = is_system_page(view.launch.is_some(), host, &view.zone_host);
     let caller = Caller {
         view: view.info.id,
         account: view.info.account,
@@ -1089,8 +1090,14 @@ pub async fn bucky_api_call(
         app: view.info.app,
         app_instance: view.info.app_instance,
         title: view.app_name,
+        system,
     };
     bridge::dispatch(&app, &caller, &name, payload.unwrap_or(Value::Null)).await
+}
+
+/// Hands an event to the page of a view; false when it is closed.
+pub fn emit<R: Runtime>(app: &AppHandle<R>, id: &str, event: &str, payload: &Value) -> bool {
+    window_of(app, id).is_some_and(|window| window.eval(bridge::emit_script(event, payload)).is_ok())
 }
 
 pub async fn sign_json<R: Runtime>(app: &AppHandle<R>, caller: &Caller, payload: &Value) -> Value {

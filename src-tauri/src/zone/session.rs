@@ -105,7 +105,7 @@ fn is_refusal(error: &ZoneError) -> bool {
 const CREDENTIAL_HEADERS: &[&str] = &["x-auth", "authorization", "cookie"];
 
 /// The file service answers 403 for a bad token too, and says so.
-fn refused_token(answer: &HttpResponse) -> bool {
+pub fn refused_token(answer: &HttpResponse) -> bool {
     match answer.status {
         401 => true,
         403 => serde_json::from_slice::<Value>(&answer.body)

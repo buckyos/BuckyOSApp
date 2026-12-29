@@ -203,6 +203,7 @@ pub fn caller<R: Runtime>(app: &AppHandle<R>, label: &str, page: &Url) -> Option
         zone_label: host.clone(),
         host,
         activation: true,
+        system: false,
         app: String::new(),
         app_instance: String::new(),
         title: String::new(),

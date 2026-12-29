@@ -571,6 +571,8 @@ export default {
         file: "檔案",
         downloaded: "已下載：{{name}}",
         download_failed: "下載失敗：{{name}}",
+        downloaded_partly: "已下載：{{name}}。有 {{count}} 項未包含，可在「檔案」中查看。",
+        download_unfinished: "下載沒有完成：{{name}}。請在「檔案」中查看原因並重試。",
         failure: {
             zone_not_found: "這個 Zone 不在你的清單裡。",
             no_share: "{{app}} 還不能接收其他應用分享的內容。",

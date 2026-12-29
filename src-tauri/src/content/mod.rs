@@ -139,6 +139,11 @@ pub fn close_zone<R: Runtime>(app: &AppHandle<R>, account: &str, zone: &str) {
     platform::close_zone(app, account, zone);
 }
 
+/// Hands an event to the page of a view; false when there is no such page.
+pub fn emit<R: Runtime>(app: &AppHandle<R>, view: &str, event: &str, payload: &serde_json::Value) -> bool {
+    platform::emit(app, view, event, payload)
+}
+
 /// The Zone has a usable session again: views that were waiting for it go on.
 pub fn session_restored<R: Runtime>(app: &AppHandle<R>, handle: &ZoneHandle) {
     platform::session_restored(app, handle);
