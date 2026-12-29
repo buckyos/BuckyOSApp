@@ -75,7 +75,7 @@ interface SystemAppEntry {
     icon?: string;
     path: string;
     show_in_launcher?: boolean;
-    audience?: "all" | "admin" | "agent_user";
+    audience?: "all" | "admin" | "agent_user" | "sn_owner";
     form_factors?: string[];
     window?: unknown;
 }
@@ -84,6 +84,7 @@ export interface CatalogViewer {
     formFactor: "desktop" | "mobile";
     /** `user_type` of the session: administrators also see the apps meant for them. */
     isAdmin: boolean;
+    isSnOwner?: boolean;
 }
 
 /** System apps with their own pages on Zones that do not list them yet (TODO R13). */
@@ -121,7 +122,7 @@ function systemEntry(app: SystemAppEntry, zoneHost: string): AppEntry | null {
         host: zoneHost,
         kind: "system",
         window: readAppWindowDeclaration(app.window),
-        launcher: app.show_in_launcher !== false,
+        launcher: app.audience === "sn_owner" || app.show_in_launcher !== false,
     };
 }
 
@@ -210,6 +211,7 @@ export function buildCatalog(
     for (const app of listed ?? FALLBACK_SYSTEM_APPS) {
         if (!app || typeof app !== "object") continue;
         if (app.audience === "admin" && !viewer.isAdmin) continue;
+        if (app.audience === "sn_owner" && !viewer.isSnOwner) continue;
         if (Array.isArray(app.form_factors) && !app.form_factors.includes(viewer.formFactor)) continue;
         const entry = systemEntry(app, zone.host);
         if (!entry || taken.has(entry.id)) continue;
@@ -256,7 +258,7 @@ export async function readCatalog(
     defer?: (loads: WorkspaceLoads) => void
 ): Promise<AppCatalog> {
     const [installed, system] = await Promise.all([
-        listApps(channel).then((list) => list.apps),
+        listApps(channel),
         channel
             .fetch("/system-apps.json")
             .then((response) => {
@@ -266,7 +268,10 @@ export async function readCatalog(
             })
             .catch(() => null),
     ]);
-    const catalog = buildCatalog(zone, installed, system, viewer);
+    const catalog = buildCatalog(zone, installed.apps, system, {
+        ...viewer,
+        isSnOwner: installed.is_zone_owner === true && "has_sn" in installed && installed.has_sn === true,
+    });
     if (!workspaceParent(catalog)) return catalog;
     const directory: WorkspaceDirectory = {};
     const local = listWorkspaces(channel, directory, false);

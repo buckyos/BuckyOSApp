@@ -57,6 +57,23 @@ describe("the app catalog of a Zone", () => {
         ]);
     });
 
+    it("offers My SN Account only to the owner of a Zone with an SN", async () => {
+        const app = { id: "my-sn-account", audience: "sn_owner", show_in_launcher: false, path: "/app/my-sn-account" };
+        const list = async (is_zone_owner: boolean, has_sn?: boolean) => {
+            const channel: ZoneChannel = {
+                fetch: async () => Response.json({ apps: [app] }),
+                rpc: async <T,>() => ({ apps: [], is_zone_owner, has_sn }) as T,
+            };
+            return readCatalog(zone, channel, { formFactor: "mobile", isAdmin: true });
+        };
+        expect((await list(false, true)).entries).toEqual([]);
+        expect((await list(true, false)).entries).toEqual([]);
+        expect((await list(true)).entries).toEqual([]);
+        const [account] = (await list(true, true)).entries;
+        expect(account).toMatchObject({ id: app.id, launcher: true, kind: "system" });
+        expect(pageUrl(account)).toBe("https://bob.example/app/my-sn-account");
+    });
+
     it("opens an Agent's home page but does not launch it", () => {
         // The desktop's My Agent entry asks for it by its AppId (`app.open`).
         const jarvis = findApp(catalog, "jarvis", "bob");
