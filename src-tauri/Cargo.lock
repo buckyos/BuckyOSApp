@@ -552,7 +552,7 @@ dependencies = [
 [[package]]
 name = "buckyos-node-control"
 version = "0.1.0"
-source = "git+https://github.com/buckyos/buckyos-client-libs.git?branch=main#c85f2e37c8ec3c9021971257ba290dd3687639ca"
+source = "git+https://github.com/buckyos/buckyos-client-libs.git?branch=main#1d5b080a31f105e6a5926624acdeddd3d8e25e5b"
 dependencies = [
  "libc",
  "serde",
