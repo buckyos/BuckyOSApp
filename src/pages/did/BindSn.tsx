@@ -8,7 +8,7 @@ import {
     snUsernameField,
     type SnUsernameAvailability,
     type SnUsernameResult,
-} from "@buckyos-desktop/snUsername.ts";
+} from "@buckyos/desktop-shared/snUsername";
 import type { RegistrationMaterial, RegistrationPhase } from "../../features/did/types";
 import { avatarDisplayUrl } from "../../features/did/ownerDocument";
 import { Button } from "../../components/ui/Button";

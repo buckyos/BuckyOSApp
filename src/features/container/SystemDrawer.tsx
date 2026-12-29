@@ -5,7 +5,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { Grip, House } from "lucide-react";
-import { footerMetrics, headerMetrics, taskbarMetrics } from "@buckyos-desktop/appframe/metrics.ts";
+import { footerMetrics, headerMetrics, taskbarMetrics } from "@buckyos/desktop-shared/appframe/metrics";
 import { Avatar } from "../../components/ui/Avatar";
 import { Menu } from "../../components/ui/Menu";
 import { useI18n } from "../../i18n";

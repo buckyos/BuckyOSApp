@@ -1,5 +1,5 @@
 [package]
-license = "AGPL-3.0-only"
+license = "Apache-2.0"
 name = "buckyosapp"
 version = "0.1.0"
 description = "A Tauri App"
@@ -73,7 +73,7 @@ url = "2"
 unicode-normalization = "0.1"
 tauri-plugin-deep-link = "=2.4.5"
 
-# Used by the vendored node_control module (Unix setsid, kill and user lookups).
+# Whether the folder of a backup can be written (node_backup/).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -101,6 +101,8 @@ tauri-plugin-single-instance = "=2.4.3"
 tauri-plugin-autostart = "=2.5.1"
 # Choosing the folder of a backup of the local BuckyOS (node_backup/). Later 2.7.x want @tauri-apps/api 2.11.
 tauri-plugin-dialog = "=2.7.0"
+# Starting, stopping and querying the local BuckyOS; the same crate as buckyos-api's.
+buckyos-node-control = { git = "https://github.com/buckyos/buckyos-client-libs.git", branch = "main" }
 
 # The system keychain (zone/secret.rs).
 [target.'cfg(target_os = "windows")'.dependencies]

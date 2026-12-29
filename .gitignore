@@ -48,7 +48,4 @@ pnpm-lock.yaml
 /local/did_docs/
 /design-qa.md
 
-# Shared sources of the buckyos repository, checked out by CI
-/.buckyos/
-
 __pycache__/

@@ -1,5 +1,5 @@
 // What the Activity page shows of a row; no React.
-import { isTaskFinished, type ActivityEntry, type ActivityLabel } from "@buckyos-desktop/activity/model.ts";
+import { isTaskFinished, type ActivityEntry, type ActivityLabel } from "@buckyos/desktop-shared/activity/model";
 
 const DAY_MS = 86_400_000;
 

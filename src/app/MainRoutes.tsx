@@ -25,6 +25,7 @@ const BackupIdentity = React.lazy(() => import("../pages/main/BackupIdentity"));
 const NodeBackup = React.lazy(() => import("../pages/main/NodeBackup"));
 const ScanDevice = React.lazy(() => import("../pages/main/ScanDevice"));
 const AboutApp = React.lazy(() => import("../pages/main/AboutApp"));
+const Licenses = React.lazy(() => import("../pages/main/Licenses"));
 
 const DESKTOP_TABS = new Set(["/main", "/main/home", "/main/apps", "/main/activity", "/main/setting"]);
 const PHONE_TABS = new Set(["/main", "/main/home", "/main/messagehub", "/main/feed", "/main/setting"]);
@@ -82,6 +83,7 @@ const MainRoutes: React.FC = () => {
                         <Route path="/setting/backup" element={<BackupIdentity />} />
                         {phone ? null : <Route path="/setting/node-backup" element={<NodeBackup />} />}
                         <Route path="/setting/about" element={<AboutApp />} />
+                        <Route path="/setting/about/licenses" element={<Licenses />} />
                         <Route path="*" element={<Navigate to="/main/home" replace />} />
                     </Routes>
                 </React.Suspense>

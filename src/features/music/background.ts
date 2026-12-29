@@ -2,7 +2,7 @@
 // something plays; then the system's media controls work too. On the desktop nothing is needed.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { trackAlbum, trackTitle } from "@buckyos-desktop/music/playlist.ts";
+import { trackAlbum, trackTitle } from "@buckyos/desktop-shared/music/playlist";
 import type { MusicPlayer } from "./player";
 
 const COMMAND_EVENT = "audio://command";

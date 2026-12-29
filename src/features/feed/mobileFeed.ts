@@ -1,8 +1,8 @@
 // What the phone's feed tab shows: Home Station or everything that happened. The choice is part of
 // the account's appearance in each Zone (`mobileFeed`), the same on every phone.
 import React from "react";
-import { DEFAULT_MOBILE_FEED, APPEARANCE_STATE_KEY, mobileFeeds, type MobileFeed } from "@buckyos-desktop/appearance/model.ts";
-import { readDesktopState, writeDesktopState } from "@buckyos-desktop/controlPanel/desktopState.ts";
+import { DEFAULT_MOBILE_FEED, APPEARANCE_STATE_KEY, mobileFeeds, type MobileFeed } from "@buckyos/desktop-shared/appearance/model";
+import { readDesktopState, writeDesktopState } from "@buckyos/desktop-shared/controlPanel/desktopState";
 import { zoneChannel } from "../zone/channel";
 import { createRetry } from "../zone/retry";
 import type { ZoneView } from "../zone/types";

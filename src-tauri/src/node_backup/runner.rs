@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use buckyos_node_control::process_util::hide_child_console;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -139,7 +140,7 @@ pub fn run(ticket: &Ticket, exe: &Path, args: &[OsString], result: &Path, mut pr
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    hide_console(&mut command);
+    hide_child_console(&mut command);
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -230,17 +231,6 @@ fn tail(text: &str) -> String {
         start += 1;
     }
     text[start..].to_string()
-}
-
-/// The same as node_control's: a child gets no console window of its own on Windows.
-fn hide_console(command: &mut Command) -> &mut Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
 }
 
 #[cfg(all(test, unix))]

@@ -5,7 +5,7 @@ import { IconButton } from "../components/ui/Button";
 import { Dot } from "../components/ui/States";
 import { useZones } from "../features/zone/ZoneContext";
 import { zoneTitle } from "../features/zone/types";
-import { headerModel } from "@buckyos-desktop/appframe/header.ts";
+import { headerModel } from "@buckyos/desktop-shared/appframe/header";
 import { SystemHeader } from "../features/container/SystemHeader";
 import { isMobileShell } from "../utils/platform";
 import { useI18n } from "../i18n";

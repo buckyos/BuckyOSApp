@@ -1,18 +1,19 @@
 {
-    "license": "AGPL-3.0-only",
+    "license": "Apache-2.0",
     "name": "buckyosapp",
     "private": true,
     "version": "0.7.1",
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "build": "pnpm update --no-save buckyos && tsc && vite build",
+        "build": "pnpm update --no-save buckyos @buckyos/desktop-shared && tsc && vite build",
         "test": "vitest run",
         "preview": "vite preview",
         "build:ios-sim": "rm -rf src-tauri/gen/apple/build/arm64-sim && tauri ios build --debug --target aarch64-sim --ci",
         "tauri": "tauri"
     },
     "dependencies": {
+        "@buckyos/desktop-shared": "^0.1.0",
         "@tauri-apps/api": "2.10.1",
         "@tauri-apps/plugin-dialog": "2.7.0",
         "@tauri-apps/plugin-http": "2.5.4",

@@ -1,4 +1,4 @@
-/* Base styles on the Desktop's design tokens (`--cp-*`, @buckyos-desktop/tokens.css). */
+/* Base styles on the Desktop's design tokens (`--cp-*`, @buckyos/desktop-shared/tokens.css). */
 :root {
     font-family: var(--cp-font-sans);
     font-size: 16px;

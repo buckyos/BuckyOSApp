@@ -1,5 +1,5 @@
 import React from "react";
-import { accentText } from "@buckyos-desktop/appearance/accent.ts";
+import { accentText } from "@buckyos/desktop-shared/appearance/accent";
 import { Avatar } from "../../components/ui/Avatar";
 import { useZoneImage } from "./images";
 import { zoneTitle, type ZoneView } from "./types";

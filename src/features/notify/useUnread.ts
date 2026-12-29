@@ -1,6 +1,6 @@
 import React from "react";
 import { listen } from "@tauri-apps/api/event";
-import { watchSummary } from "@buckyos-desktop/activity/summary.ts";
+import { watchSummary } from "@buckyos/desktop-shared/activity/summary";
 import { zoneChannel } from "../zone/channel";
 import type { ZoneView } from "../zone/types";
 import { CHANGED_EVENT, STATUS_EVENT, notifyStatus } from "./api";

@@ -9,7 +9,7 @@ import {
     type ActivityEntry,
     type ActivityLabel,
     type ActivityTaskState,
-} from "@buckyos-desktop/activity/model.ts";
+} from "@buckyos/desktop-shared/activity/model";
 import { Avatar } from "../../components/ui/Avatar";
 import { IconButton } from "../../components/ui/Button";
 import { Dot, StateText, type Tone } from "../../components/ui/States";

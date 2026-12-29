@@ -1,6 +1,6 @@
 // What this device keeps of the music of each Zone, per user of the Zone.
-import { parseSavedPlayback, type PlayOrder, type SavedPlayback } from "@buckyos-desktop/music/playlist.ts";
-import { folderPath } from "@buckyos-desktop/music/zoneFolders.ts";
+import { parseSavedPlayback, type PlayOrder, type SavedPlayback } from "@buckyos/desktop-shared/music/playlist";
+import { folderPath } from "@buckyos/desktop-shared/music/zoneFolders";
 
 export interface MusicSettings {
     /** Empty: none chosen. */

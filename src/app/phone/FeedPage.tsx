@@ -1,6 +1,6 @@
 import React from "react";
-import { headerModel } from "@buckyos-desktop/appframe/header.ts";
-import { badgeLabel } from "@buckyos-desktop/activity/model.ts";
+import { headerModel } from "@buckyos/desktop-shared/appframe/header";
+import { badgeLabel } from "@buckyos/desktop-shared/activity/model";
 import { ActivityPage } from "../../pages/main/Activity";
 import { useCatalog } from "../../features/apps/useCatalog";
 import { appName, findApp } from "../../features/apps/catalog";

@@ -1,8 +1,8 @@
 import React from "react";
 import { Ban, Check, Palette } from "lucide-react";
-import { writeDesktopState } from "@buckyos-desktop/controlPanel/desktopState.ts";
-import { accentPresets, accentText, normalizeAccent } from "@buckyos-desktop/appearance/accent.ts";
-import { APPEARANCE_STATE_KEY } from "@buckyos-desktop/appearance/model.ts";
+import { writeDesktopState } from "@buckyos/desktop-shared/controlPanel/desktopState";
+import { accentPresets, accentText, normalizeAccent } from "@buckyos/desktop-shared/appearance/accent";
+import { APPEARANCE_STATE_KEY } from "@buckyos/desktop-shared/appearance/model";
 import { useI18n } from "../../i18n";
 import { updateZone } from "./api";
 import { zoneChannel } from "./channel";

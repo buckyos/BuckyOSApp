@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkRegistrationUsername, snUsernameField } from "@buckyos-desktop/snUsername.ts";
+import { checkRegistrationUsername, snUsernameField } from "@buckyos/desktop-shared/snUsername";
 import { setServiceEndpointsForTests } from "../../services/endpoints";
 import { checkSnUsername, setSnApiUrl, SnServiceError } from "../../services/sn_client";
 

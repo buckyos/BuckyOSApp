@@ -1,8 +1,8 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, CheckCheck } from "lucide-react";
-import type { ActivityFeed, ActivitySnapshot } from "@buckyos-desktop/activity/feed.ts";
-import type { ActivityEntry } from "@buckyos-desktop/activity/model.ts";
+import type { ActivityFeed, ActivitySnapshot } from "@buckyos/desktop-shared/activity/feed";
+import type { ActivityEntry } from "@buckyos/desktop-shared/activity/model";
 import { PageHeader } from "../../app/PageHeader";
 import { Button, IconButton } from "../../components/ui/Button";
 import { Empty, Notice, Spinner } from "../../components/ui/States";

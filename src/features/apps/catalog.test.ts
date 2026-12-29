@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
-import type { AppSummary } from "@buckyos-desktop/controlPanel/apps.ts";
+import type { ZoneChannel } from "@buckyos/desktop-shared/channel";
+import type { AppSummary } from "@buckyos/desktop-shared/controlPanel/apps";
 import { appName, appOfUrl, buildCatalog, findApp, keepWorkspaces, pagePath, pageUrl, readCatalog } from "./catalog";
 
 const zone = { did: "did:bns:bob", host: "bob.example" };

@@ -1,6 +1,6 @@
 import React from "react";
 import { ArrowUp, ChevronRight, Folder } from "lucide-react";
-import { folderPath, parentFolder, type ZoneFolder } from "@buckyos-desktop/music/zoneFolders.ts";
+import { folderPath, parentFolder, type ZoneFolder } from "@buckyos/desktop-shared/music/zoneFolders";
 import { Button, IconButton } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { Spinner } from "../../components/ui/States";

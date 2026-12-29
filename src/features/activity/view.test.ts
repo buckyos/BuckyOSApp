@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ActivityEntry } from "@buckyos-desktop/activity/model.ts";
+import type { ActivityEntry } from "@buckyos/desktop-shared/activity/model";
 import { canMarkAll, changedSources, dayTitle, groupByDay, isUnread, labelKey, rowActions, rowTime } from "./view";
 
 const at = (day: number, hour = 12, minute = 0) => new Date(2026, 10, day, hour, minute).getTime();

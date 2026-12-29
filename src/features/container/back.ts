@@ -21,6 +21,7 @@ export function backTarget(path: string): BackTarget {
     const page = path.replace(/\/+$/, "") || "/";
     if (page === "/" || page === "/main" || page === "/main/home") return "background";
     if (page.startsWith("/main/setting/zones/")) return { to: "/main/setting/zones", came: true };
+    if (page.startsWith("/main/setting/about/")) return { to: "/main/setting/about", came: true };
     if (page.startsWith("/main/setting/")) return { to: "/main/setting", came: true };
     if (page.startsWith("/main/")) return { to: "/main/home" };
     return "history";

@@ -1,8 +1,8 @@
 import React from "react";
 import { listen } from "@tauri-apps/api/event";
-import { ActivityFeed, type ActivitySnapshot } from "@buckyos-desktop/activity/feed.ts";
-import { readDismissedTasks, type DismissedTasks } from "@buckyos-desktop/activity/model.ts";
-import type { ProjectionLabels } from "@buckyos-desktop/messagehub/projection.ts";
+import { ActivityFeed, type ActivitySnapshot } from "@buckyos/desktop-shared/activity/feed";
+import { readDismissedTasks, type DismissedTasks } from "@buckyos/desktop-shared/activity/model";
+import type { ProjectionLabels } from "@buckyos/desktop-shared/messagehub/projection";
 import { useI18n } from "../../i18n";
 import { CHANGED_EVENT } from "../notify/api";
 import { zoneChannel } from "../zone/channel";

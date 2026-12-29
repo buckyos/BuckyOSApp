@@ -1,7 +1,7 @@
 import { readAppWindowDeclaration, type AppWindowDeclaration } from "buckyos";
-import { listApps, type AppSummary } from "@buckyos-desktop/controlPanel/apps.ts";
-import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
-import { pickLocalized } from "@buckyos-desktop/presentation/model.ts";
+import { listApps, type AppSummary } from "@buckyos/desktop-shared/controlPanel/apps";
+import type { ZoneChannel } from "@buckyos/desktop-shared/channel";
+import { pickLocalized } from "@buckyos/desktop-shared/presentation/model";
 import {
     isWorkspaceAppId,
     normalizeZoneHost,
@@ -12,7 +12,7 @@ import {
     type WorkspaceAppItem,
     type WorkspaceShareTarget,
     type WorkspaceTarget,
-} from "@buckyos-desktop/workspaceApps.ts";
+} from "@buckyos/desktop-shared/workspaceApps";
 
 /** What can be shared with a workspace from other apps of the device. */
 export interface WorkspaceShare {

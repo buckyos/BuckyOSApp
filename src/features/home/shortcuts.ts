@@ -1,8 +1,8 @@
 // The apps on Home: a list of app ids in the account's desktop state of each Zone (`client_home`),
 // the same on every device.
-import { isWorkspaceAppId } from "@buckyos-desktop/workspaceApps.ts";
-import type { ZoneChannel } from "@buckyos-desktop/channel.ts";
-import { readDesktopState, writeDesktopState } from "@buckyos-desktop/controlPanel/desktopState.ts";
+import { isWorkspaceAppId } from "@buckyos/desktop-shared/workspaceApps";
+import type { ZoneChannel } from "@buckyos/desktop-shared/channel";
+import { readDesktopState, writeDesktopState } from "@buckyos/desktop-shared/controlPanel/desktopState";
 import type { AppCatalog, AppEntry } from "../apps/catalog";
 
 export const CLIENT_HOME_STATE_KEY = "client_home";

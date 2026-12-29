@@ -46,8 +46,6 @@ mod name_resolution;
 mod network;
 #[cfg(desktop)]
 mod node_backup;
-#[cfg(desktop)]
-mod node_control;
 mod notify;
 mod route;
 #[cfg(desktop)]
