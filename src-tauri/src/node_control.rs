@@ -576,7 +576,6 @@
 // - system-config / system_config
 // - cyfs-gateway / cyfs_gateway
 // - filebrowser
-// - smb-service / smb_service
 // - repo-service / repo_service
 // - control-panel / control_panel
 // - aicc
@@ -1058,8 +1057,6 @@ const PROCESS_KILL_BASELINE: &[&str] = &[
     "cyfs-gateway",
     "cyfs_gateway",
     "filebrowser",
-    "smb-service",
-    "smb_service",
     "nfs-server",
     "nfs_server",
     "aiworkspace",
