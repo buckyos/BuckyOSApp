@@ -9,7 +9,7 @@
 // iOS their glass is drawn natively under this page (`useGlass`), and the fade under the glass (`useFade`).
 // `standard` is one opaque block.
 import React from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, CircleMinus, Ellipsis, Globe, Lock, PanelLeft, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, CircleMinus, Ellipsis, Globe, Lock, Menu as MenuIcon, PanelLeft, Search, X } from "lucide-react";
 import type { HeaderAction, HeaderEvent, HeaderSecondRow } from "buckyos/app-frame";
 import type { HeaderMenuEntry, HeaderModel } from "@buckyos/desktop-shared/appframe/header";
 import { Avatar } from "../../components/ui/Avatar";
@@ -21,7 +21,7 @@ import { useBack, useBlock, useFade, useGlass } from "../content/useOverlay";
 import { isIosShell } from "../../utils/platform";
 import { useAccountAvatar } from "../zone/accountAvatar";
 import { hasHeaderIcon, headerIcon } from "./headerIcons";
-import { systemDrawer } from "./drawer";
+import { systemDrawer, useSystemDrawer } from "./drawer";
 import "./container.css";
 
 /** Items the client puts at the start of a page's title menu carry this before their id. */
@@ -74,18 +74,21 @@ function Blocked({
     );
 }
 
-export const HeaderAvatar: React.FC<{ onClick?: () => void; size?: number }> = ({ onClick, size = 38 }) => {
+export const HeaderAvatar: React.FC<{ onClick?: () => void; paired: boolean }> = ({ onClick, paired }) => {
     const { t } = useI18n();
     const account = useAccountAvatar();
+    const open = useSystemDrawer();
     return (
         <button
             type="button"
             className="sys-avatar"
             aria-label={t("container.drawer")}
+            aria-expanded={open}
             onClick={onClick ?? (() => systemDrawer.open())}
             data-testid="header-avatar"
         >
-            <Avatar src={account.src} name={account.name} id={account.id} size={size} />
+            <Avatar src={account.src} name={account.name} id={account.id} size={paired ? 32 : 38} />
+            {!paired && !open && <MenuIcon size={18} strokeWidth={2.25} aria-hidden="true" />}
         </button>
     );
 };
@@ -392,7 +395,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
             data-testid={testId}
         >
             {model.kind === "immersive" ? <div ref={fadeRef} className="sys-fade" data-show={scrolled || undefined} aria-hidden="true" /> : null}
-            <div className="sys-row">
+            <div className="sys-row" data-avatar={model.lead === "avatar" && !model.list || undefined}>
                 {searchOpen && model.search ? (
                     <Blocked overView={floating} className="sys-search-wrap">
                         <HeaderSearch
@@ -408,7 +411,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                         <span className="sys-side" data-side="start">
                             <Blocked overView={floating} glass="lead" as="span" className="sys-group sys-glass" data-count={leadCount} data-testid="header-lead">
                                 {model.lead === "avatar" ? (
-                                    <HeaderAvatar size={leadCount > 1 ? 32 : 38} />
+                                    <HeaderAvatar paired={leadCount > 1} />
                                 ) : (
                                     <button
                                         type="button"

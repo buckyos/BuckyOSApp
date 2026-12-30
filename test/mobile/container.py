@@ -23,9 +23,12 @@ def section_frame():
           and c.js(HOME, "document.querySelector('[data-testid=mobile-home-header]') === null"))
     check("the desktop is told what covers it", c.js(HOME, "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--buckyos-inset-top')) > 50"))
     check("the tabs float", c.main("getComputedStyle(document.querySelector('[data-testid=phone-nav]')).position") == "fixed")
-    c.main("(document.querySelector('[data-testid=tab-header-desktop] [data-testid=header-avatar]').click(), true)")
+    avatar = "[data-testid=tab-header-desktop] [data-testid=header-avatar]"
+    check("Home's avatar shows the menu icon", c.main(f"document.querySelector('{avatar} svg')?.getBoundingClientRect().width > 0"))
+    c.main(f"(document.querySelector('{avatar}').click(), true)")
     time.sleep(0.4)
     check("the avatar opens the system drawer", c.main("document.querySelector('[data-testid=system-drawer]').hasAttribute('data-open')"))
+    check("the menu icon hides while the drawer is open", c.main(f"document.querySelector('{avatar} svg') === null"))
     c.main("(document.querySelector('.sys-drawer-scrim').click(), true)")
     files()
     top = c.js(FILES, "getComputedStyle(document.documentElement).getPropertyValue('--buckyos-inset-top')")

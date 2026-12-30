@@ -372,6 +372,20 @@ html[data-content-view] .shell {
     justify-content: flex-end;
 }
 
+.sys-row[data-avatar] .sys-side[data-side='start'] {
+    min-width: 70px;
+}
+
+@media (max-width: 359px) {
+    .sys-row[data-avatar] {
+        gap: 4px;
+    }
+
+    .sys-header[data-kind='immersive'] .sys-row[data-avatar] .sys-title {
+        padding-inline: 8px;
+    }
+}
+
 /* The material of the row's parts: solid on a standard row, glass on an immersive one. Over a content view
    on iOS the glass is native, under this page (`data-native-glass`), and the parts draw only their content. */
 .sys-glass {
@@ -444,8 +458,13 @@ html[data-content-view] .shell {
     color: var(--zone-mark);
 }
 
-.sys-avatar {
-    padding: 0;
+.sys-group[data-count='1'] > .sys-avatar {
+    width: auto;
+    gap: 3px;
+}
+
+.sys-avatar > svg {
+    margin-right: 9px;
 }
 
 /* The title: two centred lines, in a capsule of its own on an immersive row. */
