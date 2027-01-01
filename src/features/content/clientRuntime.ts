@@ -146,6 +146,7 @@ export class ClientRuntime {
             setLaunch: (viewId, request) => this.frames.setLaunch(viewId, request),
             sendShare: (viewId, message, nextPage) => this.share.send(viewId, message, nextPage),
             choose: (choice) => this.choose(choice),
+            notifyChanged: () => void notifyApi.refreshNotify().catch(() => undefined),
             ...(this.formFactor === "mobile"
                 ? { enterZone: (zone: string) => this.hooks?.enterZone(zone) ?? Promise.resolve(true) }
                 : {
