@@ -17,6 +17,9 @@ jobs:
   build:
     name: Windows ${{ inputs.arch }}
     runs-on: ${{ inputs.arch == 'aarch64' && 'windows-11-arm' || 'windows-2025' }}
+    env:
+      WINDOWS_TARGET: ${{ inputs.arch }}-pc-windows-msvc
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,14 +39,13 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
-          targets: ${{ inputs.arch }}-pc-windows-msvc
+          targets: ${{ env.WINDOWS_TARGET }}
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
-      - name: Build BuckyOSApp
-        # The frontend build updates pnpm dependencies and can rewrite tauri.cmd while it is running.
-        run: node ./node_modules/@tauri-apps/cli/tauri.js build --no-bundle --no-sign --target ${{ inputs.arch }}-pc-windows-msvc -- --locked
+      - name: Build BuckyOSApp with a static CRT
+        run: python .github/scripts/windows_crt.py --build "$env:WINDOWS_TARGET"
       - name: Record the shared packages' versions
         shell: bash
         run: node .github/scripts/record-shared-packages.mjs | tee -a "$GITHUB_STEP_SUMMARY"
@@ -56,7 +58,7 @@ jobs:
           $stageRoot = Join-Path $env:RUNNER_TEMP 'staged'
           $payloadRoot = Join-Path $stageRoot 'BuckyOSApp'
           $archivePath = Join-Path $env:RUNNER_TEMP "buckyosapp-windows-${{ inputs.arch == 'x86_64' && 'amd64' || 'aarch64' }}-${{ inputs.version }}.tar.gz"
-          $sourcePath = 'src-tauri/target/${{ inputs.arch }}-pc-windows-msvc/release/buckyosapp.exe'
+          $sourcePath = Join-Path $env:CARGO_TARGET_DIR "$env:WINDOWS_TARGET/release/buckyosapp.exe"
           if (Test-Path $stageRoot) {
             Remove-Item -Recurse -Force $stageRoot
           }
@@ -78,6 +80,10 @@ jobs:
           python .github/scripts/write-install-descriptor.py --component buckyosapp --root $payloadRoot --version $env:PAYLOAD_VERSION --platform $env:PAYLOAD_PLATFORM --vc-redist-min-version $redistVersion
           if ($LASTEXITCODE -ne 0) {
             throw "Installation descriptor generation failed with exit code $LASTEXITCODE"
+          }
+          python .github/scripts/windows_crt.py --verify "$payloadRoot"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Staged BuckyOSApp CRT verification failed with exit code $LASTEXITCODE"
           }
           tar -czf $archivePath -C $stageRoot .
           if ($LASTEXITCODE -ne 0) {
