@@ -63,6 +63,8 @@ export interface OpenServiceOptions {
     opened?: (view: ViewInfo, zone: ZoneView, entry: AppEntry) => void;
     readCatalog?: typeof readCatalog;
     openExternal?: (url: string) => Promise<void>;
+    /** Opening a notice read it: the counts change now. */
+    notifyChanged?: () => void;
 }
 
 export class OpenService {
@@ -350,11 +352,14 @@ export class OpenService {
         const identity = zone.session.identity;
         if (!identity) throw new OpenError("need_login", zone.did);
         const account = this.options.account();
-        const view = await msgCenterOf(zoneChannel(zone)).notifyGet(id);
+        const msgCenter = msgCenterOf(zoneChannel(zone));
+        const view = await msgCenter.notifyGet(id);
         const current = this.zone(zone.did);
         if (!account || account !== this.options.account() || current.host !== zone.host || current.session.identity?.did !== identity.did ||
             view.to_user !== identity.user_id || view.notify_id !== id) throw new OpenError("not_owner", zone.did);
         if (!["open", "read", "answered"].includes(view.status)) throw new OpenError("not_here", zone.did);
+        // Opened is read: a notice leaves the list. A question stays until it is answered. Not read is no reason not to open.
+        if (view.kind === "notice" && view.status === "open") await msgCenter.notifyAck(id).then(() => this.options.notifyChanged?.(), () => undefined);
         const target = notificationTarget(view);
         try {
             return await this.openPage(zone, target.href);

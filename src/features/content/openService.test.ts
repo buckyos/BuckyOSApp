@@ -8,8 +8,14 @@ import type { ShareTarget } from "../share/targets";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const registry = vi.hoisted(() => ({ handlers: {} as Record<string, unknown> }));
+const acked = vi.hoisted(() => [] as string[]);
 vi.mock("../zone/channel", () => ({
     zoneChannel: () => ({ rpc: async (_: string, method: string, params: { notify_id: string }) => {
+        if (method === "notify.ack") {
+            if (params.notify_id === "nt-3") throw Error("offline");
+            acked.push(params.notify_id);
+            return { notify_id: params.notify_id, status: "read", to_user: "bob", kind: "notice", prompt: {}, source: {} };
+        }
         if (method !== "notify.get") throw Error(method);
         if (params.notify_id === "aiws") return {
             notify_id: "aiws", url: "https://bob.example/messagehub", status: "open", to_user: "bob", kind: "notice", prompt: {},
@@ -18,8 +24,9 @@ vi.mock("../zone/channel", () => ({
                 link: "https://aiws-2612k8r2.bob.example/trip/map?id=canvas&annotation=note&record=record",
             },
         };
-        return { notify_id: params.notify_id, url: "/messagehub", status: params.notify_id === "gone" ? "dismissed" : "open",
-            to_user: "bob", kind: "notice", prompt: {}, source: params.notify_id === "nt-1"
+        return { notify_id: params.notify_id, url: "/messagehub",
+            status: params.notify_id === "gone" ? "dismissed" : params.notify_id === "seen" ? "read" : "open",
+            to_user: "bob", kind: params.notify_id === "ask" ? "input" : "notice", prompt: {}, source: params.notify_id === "nt-1"
                 ? { app_id: "system:control-panel", event_type: "task.failed", subject_task_id: "t-42", link: "/taskcenter?taskid=t-42" }
                 : {} };
     } }),
@@ -189,6 +196,29 @@ describe("opening", () => {
         ]);
         expect(options.focusView).toHaveBeenCalledWith(expect.any(String), "https://bob.example/messagehub?notify=nt-3");
         expect(options.focusView).toHaveBeenCalledWith(expect.any(String), "https://bob.example/messagehub?entityId=did%3Abns%3Ax&sessionId=dm%3A1&messageId=msg-A");
+    });
+
+    it("reads an unread notice it opens, from an alert or a row; a question stays, and a read that fails still opens", async () => {
+        acked.length = 0;
+        const notifyChanged = vi.fn();
+        const open = service({ notifyChanged });
+        const alert = (target: any) => ({ tag: "t", account: "did:bns:me", zone: bob.did, zoneLabel: "", title: "", body: "", level: "sound" as const, target, atMs: 0 });
+        await open.openAlert(alert({ kind: "notify", notify_id: "nt-2", link: null }));
+        await open.openActivity(bob, { kind: "notify", item: { notifyId: "nt-4" } } as any);
+        expect(acked).toEqual(["nt-2", "nt-4"]);
+        expect(notifyChanged).toHaveBeenCalledTimes(2);
+        // A question is read by answering it; one read already is not read again; one that is gone is not read.
+        await open.openAlert(alert({ kind: "notify", notify_id: "ask", link: null }));
+        await open.openAlert(alert({ kind: "notify", notify_id: "seen", link: null }));
+        await expect(open.openAlert(alert({ kind: "notify", notify_id: "gone" }))).rejects.toMatchObject({ reason: "not_here" });
+        // What an alert about several things opens is the list: nothing is read.
+        expect(await open.openAlert(alert({ kind: "activity" }))).toBeNull();
+        expect(acked).toEqual(["nt-2", "nt-4"]);
+        // The Zone does not take the read: the card opens all the same.
+        await open.openAlert(alert({ kind: "notify", notify_id: "nt-3", link: null }));
+        expect(options.focusView).toHaveBeenLastCalledWith(expect.any(String), "https://bob.example/messagehub?notify=nt-3");
+        expect(acked).toEqual(["nt-2", "nt-4"]);
+        expect(notifyChanged).toHaveBeenCalledTimes(2);
     });
 
     it("asks a phone to enter the Zone first", async () => {
