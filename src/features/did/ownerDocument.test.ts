@@ -4,6 +4,7 @@ import {
     buildOwnerDocument,
     parseAvatar,
     serializeOwnerDocumentForRegistration,
+    validateOwnerDocument,
     validateOwnerDocumentForRegistration,
 } from "./ownerDocument";
 
@@ -61,6 +62,41 @@ describe("OwnerDocument registration shape", () => {
         expect(() => validateOwnerDocumentForRegistration(document, EVM_ADDRESS)).toThrow(
             "owner_document_contains_sensitive_data"
         );
+    });
+});
+
+describe("OwnerDocument without a usable avatar", () => {
+    const withAvatar = (avatar: string | null | undefined) => {
+        const document = buildOwnerDocument({
+            normalizedName: "alice0001",
+            displayName: "Alice Zhang",
+            avatar: "dicebear:alice",
+            ownerPublicJwk: OWNER_KEY,
+            evmAddress: EVM_ADDRESS,
+        });
+        if (avatar === undefined) delete document.avatar;
+        else document.avatar = avatar;
+        return document;
+    };
+
+    it.each([undefined, null, "", "an-object-id-without-a-method"])("is valid on BNS, not for registration: %s", (avatar) => {
+        expect(() => validateOwnerDocument(withAvatar(avatar), EVM_ADDRESS)).not.toThrow();
+        expect(() => validateOwnerDocumentForRegistration(withAvatar(avatar), EVM_ADDRESS)).toThrow(
+            "invalid_owner_avatar"
+        );
+        expect(avatarDisplayUrl(avatar)).toBeNull();
+    });
+
+    it("must still belong to the EVM address", () => {
+        expect(() =>
+            validateOwnerDocument(withAvatar(undefined), "0x1111111111111111111111111111111111111111")
+        ).toThrow("asset_owner_mismatch");
+    });
+
+    it("names a missing display name", () => {
+        const document = withAvatar(undefined);
+        delete (document as Partial<typeof document>).display_name;
+        expect(() => validateOwnerDocument(document, EVM_ADDRESS)).toThrow("owner_display_name_required");
     });
 });
 

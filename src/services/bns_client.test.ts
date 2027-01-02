@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildOwnerDocument } from "../features/did/ownerDocument";
 import type { RegistrationMaterial } from "../features/did/types";
 import {
+    BnsIdentityUnusableError,
     findBnsIdentitiesForMaterialWithClient,
     queryAllNamesByAddressWithClient,
     resolveBnsOwnerDocumentWithClient,
@@ -56,6 +57,31 @@ function clientFor(names: string[]): BnsReadClient {
     };
 }
 
+/** A client whose names hold the given documents, as the JSON text that is on BNS. */
+function clientWithDocuments(documents: Record<string, string>): BnsReadClient {
+    return {
+        async queryNamesByAddress() {
+            return { names: Object.keys(documents), next_cursor: null };
+        },
+        async resolveDocument(name) {
+            return {
+                document_state: {
+                    document: {
+                        storage_type: "inline",
+                        inline_document: Array.from(new TextEncoder().encode(documents[name])),
+                    },
+                },
+            };
+        },
+    };
+}
+
+function ownerJson(name: string, change: (document: Record<string, any>) => void): string {
+    const document = JSON.parse(new TextDecoder().decode(Uint8Array.from(ownerBytes(name))));
+    change(document);
+    return JSON.stringify(document);
+}
+
 describe("BNS address recovery", () => {
     it("returns the exact inline OwnerDocument and projection version", async () => {
         const client = clientFor(["alice0001"]);
@@ -93,5 +119,52 @@ describe("BNS address recovery", () => {
         await expect(
             findBnsIdentitiesForMaterialWithClient(clientFor(["wrong0001"]), material)
         ).resolves.toEqual([]);
+    });
+
+    it.each([
+        ["no avatar", (document: Record<string, any>) => delete document.avatar],
+        ["a null avatar", (document: Record<string, any>) => (document.avatar = null)],
+        ["an avatar the App cannot show", (document: Record<string, any>) => (document.avatar = "object-id")],
+    ])("finds an identity with %s and keeps its document as it is on BNS", async (_case, change) => {
+        const json = ownerJson("alice0001", change);
+        const found = await findBnsIdentitiesForMaterialWithClient(clientWithDocuments({ alice0001: json }), material);
+        expect(found.map(({ name, ownerDocumentJson }) => ({ name, ownerDocumentJson }))).toEqual([
+            { name: "alice0001", ownerDocumentJson: json },
+        ]);
+    });
+
+    it("does not accept a document without an avatar whose keys do not match", async () => {
+        const otherKey = ownerJson("alice0001", (document) => {
+            delete document.avatar;
+            document.verificationMethod[0].publicKeyJwk.x = "QTDEn2PegzU07spmHCZaX-3vaDdX22U8kgBkK_IMTuE";
+        });
+        await expect(
+            findBnsIdentitiesForMaterialWithClient(clientWithDocuments({ alice0001: otherKey }), material)
+        ).resolves.toEqual([]);
+
+        const otherWallet = ownerJson("alice0001", (document) => {
+            delete document.avatar;
+            document.wallets.main.address = "0x1111111111111111111111111111111111111111";
+        });
+        await expect(
+            findBnsIdentitiesForMaterialWithClient(clientWithDocuments({ alice0001: otherWallet }), material)
+        ).rejects.toMatchObject({ rejected: [{ name: "alice0001", reason: "asset_owner_mismatch" }] });
+    });
+
+    it("says which document cannot be used, and why, when no identity is left", async () => {
+        const noWallet = ownerJson("alice0001", (document) => delete document.wallets);
+        const failed = findBnsIdentitiesForMaterialWithClient(clientWithDocuments({ alice0001: noWallet }), material);
+        await expect(failed).rejects.toBeInstanceOf(BnsIdentityUnusableError);
+        await expect(failed).rejects.toMatchObject({
+            rejected: [{ name: "alice0001", reason: "invalid_owner_wallet" }],
+        });
+
+        // Another name of the same address can still be imported.
+        await expect(
+            findBnsIdentitiesForMaterialWithClient(
+                clientWithDocuments({ alice0001: noWallet, bob00001: ownerJson("bob00001", () => {}) }),
+                material
+            )
+        ).resolves.toMatchObject([{ name: "bob00001" }]);
     });
 });

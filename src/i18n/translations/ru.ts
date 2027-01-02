@@ -85,6 +85,7 @@ export default {
             nickname_exists: "Это имя уже существует.",
             sn_not_found: "Для этой DID не найдено записи SN. Импорт не выполнен.",
             bns_not_found: "Не найден BNS OwnerDocument, соответствующий обоим ключам.",
+            bns_document_unusable: "OwnerDocument аккаунта BNS {{name}} нельзя использовать ({{reason}}). Импорт не выполнен.",
             owner_key_mismatch: "OwnerDocument не соответствует owner-ключу, полученному из этой мнемоники.",
             timeout: "Время импорта аккаунта истекло.",
         },

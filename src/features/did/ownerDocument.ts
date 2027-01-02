@@ -55,8 +55,8 @@ export function parseAvatar(value: string): { method: string; value: string } | 
     return { method: value.slice(0, separator), value: value.slice(separator + 1) };
 }
 
-export function avatarDisplayUrl(value: string): string | null {
-    const parsed = parseAvatar(value);
+export function avatarDisplayUrl(value: string | null | undefined): string | null {
+    const parsed = value ? parseAvatar(value) : null;
     if (!parsed || parsed.method !== "dicebear") return null;
     return `https://api.dicebear.com/9.x/thumbs/svg?seed=${encodeURIComponent(parsed.value)}`;
 }
@@ -79,19 +79,19 @@ export function buildOwnerDocument(options: BuildOwnerDocumentOptions): OwnerDoc
     return document as OwnerDocument;
 }
 
-export function validateOwnerDocumentForRegistration(
-    document: OwnerDocument,
-    assetOwner: string
-): void {
+/**
+ * What every OwnerDocument must have, also one that is already on BNS. The avatar is not part of it: it is
+ * only shown, and a document without one (or with one the App cannot show) is still the user's identity.
+ */
+export function validateOwnerDocument(document: OwnerDocument, assetOwner: string): void {
     const normalizedName = document.name.trim().toLowerCase();
     if (!normalizedName || document.name !== normalizedName || document.id !== `did:bns:${normalizedName}`) {
         throw new Error("invalid_owner_document_identity");
     }
-    if (!document.display_name.trim()) throw new Error("owner_display_name_required");
-    if (document.display_name.length > 256) throw new Error("owner_display_name_too_long");
-    if (!parseAvatar(document.avatar) || document.avatar.length > 512) {
-        throw new Error("invalid_owner_avatar");
+    if (typeof document.display_name !== "string" || !document.display_name.trim()) {
+        throw new Error("owner_display_name_required");
     }
+    if (document.display_name.length > 256) throw new Error("owner_display_name_too_long");
 
     const method = document.verificationMethod?.[0];
     if (
@@ -112,6 +112,17 @@ export function validateOwnerDocumentForRegistration(
         throw new Error("asset_owner_mismatch");
     }
     if (containsSensitiveField(document)) throw new Error("owner_document_contains_sensitive_data");
+}
+
+/** A document the App is about to register: it must also have the avatar the user chose. */
+export function validateOwnerDocumentForRegistration(
+    document: OwnerDocument,
+    assetOwner: string
+): void {
+    validateOwnerDocument(document, assetOwner);
+    if (!document.avatar || !parseAvatar(document.avatar) || document.avatar.length > 512) {
+        throw new Error("invalid_owner_avatar");
+    }
 }
 
 export function serializeOwnerDocumentForRegistration(

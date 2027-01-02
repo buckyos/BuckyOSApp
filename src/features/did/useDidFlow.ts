@@ -22,7 +22,7 @@ import {
     snRegistrationErrorMessageKey,
     SnServiceError,
 } from "../../services/sn_client";
-import { findBnsIdentitiesForMaterial } from "../../services/bns_client";
+import { BnsIdentityUnusableError, findBnsIdentitiesForMaterial } from "../../services/bns_client";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useDidContext } from "./DidContext";
 import {
@@ -371,6 +371,10 @@ export function useDidFlow() {
                 translated = t("import.error.nickname_exists");
             } else if (code === CommandErrorCodes.MnemonicRequired || message === "mnemonic_required") {
                 translated = t("import.error.mnemonic_required");
+            } else if (err instanceof BnsIdentityUnusableError) {
+                translated = err.rejected
+                    .map(({ name, reason }) => t("import.error.bns_document_unusable", { name, reason }))
+                    .join(" ");
             } else if (message === "bns_identity_not_found") {
                 translated = t("import.error.bns_not_found");
             } else if (message === "owner_document_key_mismatch") {

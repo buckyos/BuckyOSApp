@@ -87,6 +87,7 @@ export default {
             nickname_exists: "This nickname already exists.",
             sn_not_found: "This DID has no SN record. Import failed.",
             bns_not_found: "No BNS OwnerDocument matching both keys was found. Import failed.",
+            bns_document_unusable: "The OwnerDocument of the BNS account {{name}} cannot be used ({{reason}}). Import failed.",
             owner_key_mismatch: "The OwnerDocument does not match the owner key derived from this mnemonic.",
             timeout: "Import account timed out.",
         },

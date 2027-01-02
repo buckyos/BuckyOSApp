@@ -85,6 +85,7 @@ export default {
             nickname_exists: "此名稱已存在。",
             sn_not_found: "目前 DID 在 SN 上無紀錄，匯入失敗。",
             bns_not_found: "找不到同時符合兩組金鑰的 BNS OwnerDocument，匯入失敗。",
+            bns_document_unusable: "BNS 帳戶 {{name}} 的 OwnerDocument 無法使用（{{reason}}），匯入失敗。",
             owner_key_mismatch: "OwnerDocument 與此助記詞派生的 owner 金鑰不符。",
             timeout: "匯入帳戶逾時。",
         },

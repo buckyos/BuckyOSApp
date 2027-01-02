@@ -88,6 +88,7 @@ const de = {
             nickname_exists: "Dieser Spitzname existiert bereits.",
             sn_not_found: "Für diese DID wurde kein SN-Eintrag gefunden. Import fehlgeschlagen.",
             bns_not_found: "Kein BNS OwnerDocument gefunden, das mit beiden Schlüsseln übereinstimmt.",
+            bns_document_unusable: "Das OwnerDocument des BNS-Kontos {{name}} kann nicht verwendet werden ({{reason}}). Import fehlgeschlagen.",
             owner_key_mismatch: "Das OwnerDocument stimmt nicht mit dem abgeleiteten Owner-Schlüssel überein.",
             timeout: "Der Kontoimport hat das Zeitlimit überschritten.",
         },

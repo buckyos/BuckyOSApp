@@ -88,6 +88,7 @@ const fr = {
             nickname_exists: "Ce pseudo existe déjà.",
             sn_not_found: "Aucun enregistrement SN n'a été trouvé pour cette DID. Import échoué.",
             bns_not_found: "Aucun OwnerDocument BNS correspondant aux deux clés n'a été trouvé.",
+            bns_document_unusable: "L'OwnerDocument du compte BNS {{name}} est inutilisable ({{reason}}). Import échoué.",
             owner_key_mismatch: "L'OwnerDocument ne correspond pas à la clé owner dérivée de cette phrase.",
             timeout: "L'import du compte a expiré.",
         },

@@ -75,17 +75,8 @@ fn contains_sensitive_owner_field(value: &Value) -> bool {
     }
 }
 
-fn validate_avatar(value: &str) -> bool {
-    let Some((method, payload)) = value.split_once(':') else {
-        return false;
-    };
-    !payload.trim().is_empty()
-        && method.chars().enumerate().all(|(index, ch)| {
-            ch.is_ascii_lowercase()
-                || (index > 0 && (ch.is_ascii_digit() || ch == '_' || ch == '-'))
-        })
-}
-
+/// What every OwnerDocument the vault keeps must have, whether it was just registered or is read from BNS.
+/// The avatar is not checked: documents registered on the web activation page have none, and it is only shown.
 fn validate_owner_document_json(raw_json: String) -> CommandResult<ValidatedOwnerDocument> {
     if raw_json.as_bytes().len() >= OWNER_DOCUMENT_MAX_BYTES {
         return Err(CommandErrors::internal("owner_document_too_large"));
@@ -113,14 +104,6 @@ fn validate_owner_document_json(raw_json: String) -> CommandResult<ValidatedOwne
     }
     if owner.display_name.len() > 256 {
         return Err(CommandErrors::internal("owner_display_name_too_long"));
-    }
-    let avatar = owner
-        .avatar
-        .as_deref()
-        .filter(|avatar| validate_avatar(avatar))
-        .ok_or_else(|| CommandErrors::internal("invalid_owner_avatar"))?;
-    if avatar.len() > 512 {
-        return Err(CommandErrors::internal("invalid_owner_avatar"));
     }
 
     let main_wallet = owner
@@ -1216,6 +1199,55 @@ mod tests {
         store.reload().unwrap();
         assert_eq!(store.get(STORE_KEY).unwrap(), pre_release);
         reset_vault(app_handle);
+    }
+
+    #[test]
+    fn test_owner_document_without_a_usable_avatar_is_imported_and_synced() {
+        let _guard = STORE_TEST_LOCK.lock().unwrap();
+        let app = test_app();
+        let handle = app.handle();
+
+        for avatar in [None, Some(Value::Null), Some(Value::from("object-id"))] {
+            reset_vault(handle);
+            // As the web activation page registers it: no avatar.
+            let mut document: Value = serde_json::from_str(&owner_document_json("web_user")).unwrap();
+            document.as_object_mut().unwrap().remove("avatar");
+            if let Some(avatar) = avatar {
+                document["avatar"] = avatar;
+            }
+            let import = |document: &Value| {
+                import_did(
+                    handle.clone(),
+                    "password123".to_string(),
+                    mnemonic_words(),
+                    document.to_string(),
+                )
+            };
+
+            let mut other_key = document.clone();
+            other_key["verificationMethod"][0]["publicKeyJwk"]["x"] =
+                Value::from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+            let err = import(&other_key).unwrap_err();
+            assert!(err.to_string().contains("owner_document_key_mismatch"), "{err}");
+            let mut other_wallet = document.clone();
+            other_wallet["wallets"]["main"]["address"] =
+                Value::from("0x1111111111111111111111111111111111111111");
+            let err = import(&other_wallet).unwrap_err();
+            assert!(err.to_string().contains("owner_document_key_mismatch"), "{err}");
+
+            let did = import(&document).unwrap();
+            assert_eq!(did.owner_document.as_ref(), Some(&document));
+            let vault = load_vault(&open_store(handle).unwrap()).unwrap();
+            assert_eq!(vault.dids[0].owner_document, Some(document.to_string()));
+
+            // The Zone is bound after the import: the newer document has no avatar either.
+            let mut bound = document.clone();
+            bound["iat"] = Value::from(document["iat"].as_u64().unwrap() + 1);
+            bound["binded_zone_list"] = serde_json::json!(["did:bns:web_user"]);
+            let synced = update_owner_document(handle.clone(), did.id, bound.to_string()).unwrap();
+            assert_eq!(synced.owner_document, Some(bound));
+        }
+        reset_vault(handle);
     }
 
     #[test]
