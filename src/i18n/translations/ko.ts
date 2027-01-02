@@ -85,6 +85,7 @@ export default {
             nickname_exists: "이 이름은 이미 존재합니다.",
             sn_not_found: "이 DID에 대한 SN 기록이 없습니다. 가져오기에 실패했습니다.",
             bns_not_found: "두 키와 모두 일치하는 BNS OwnerDocument를 찾지 못했습니다.",
+            bns_document_unusable: "BNS 계정 {{name}}의 OwnerDocument를 사용할 수 없습니다({{reason}}). 가져오기에 실패했습니다.",
             owner_key_mismatch: "OwnerDocument가 이 니모닉에서 파생한 owner 키와 일치하지 않습니다.",
             timeout: "계정 가져오기가 시간 초과되었습니다.",
         },

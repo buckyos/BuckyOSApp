@@ -61,7 +61,8 @@ export interface OwnerDocument {
     binded_zone_list?: string[];
     name: string;
     display_name: string;
-    avatar: string;
+    /** Documents registered outside the App (the web activation page) have none. */
+    avatar?: string | null;
     wallets: Record<string, OwnerWallet>;
     [key: string]: unknown;
 }

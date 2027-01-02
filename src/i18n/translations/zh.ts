@@ -86,6 +86,7 @@ export default {
             nickname_exists: "该昵称已存在。",
             sn_not_found: "当前 DID 在 SN 上无记录，导入失败。",
             bns_not_found: "未找到同时匹配两套密钥的 BNS OwnerDocument，导入失败。",
+            bns_document_unusable: "BNS 账户 {{name}} 的 OwnerDocument 不可用（{{reason}}），导入失败。",
             owner_key_mismatch: "OwnerDocument 与该助记词派生的 owner 密钥不匹配。",
             timeout: "导入账户超时。",
         },

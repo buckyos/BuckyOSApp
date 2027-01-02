@@ -85,6 +85,7 @@ export default {
             nickname_exists: "この名前は既に存在します。",
             sn_not_found: "この DID に対応する SN レコードがありません。インポートに失敗しました。",
             bns_not_found: "両方の鍵に一致する BNS OwnerDocument が見つかりませんでした。",
+            bns_document_unusable: "BNS アカウント {{name}} の OwnerDocument は使用できません（{{reason}}）。インポートに失敗しました。",
             owner_key_mismatch: "OwnerDocument がこのニーモニックから派生した owner 鍵と一致しません。",
             timeout: "アカウントのインポートがタイムアウトしました。",
         },

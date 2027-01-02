@@ -88,6 +88,7 @@ const es = {
             nickname_exists: "Este apodo ya existe.",
             sn_not_found: "Esta DID no tiene registro en SN. La importación falló.",
             bns_not_found: "No se encontró un OwnerDocument BNS que coincida con ambas claves.",
+            bns_document_unusable: "No se puede usar el OwnerDocument de la cuenta BNS {{name}} ({{reason}}). La importación falló.",
             owner_key_mismatch: "El OwnerDocument no coincide con la clave owner derivada de esta frase.",
             timeout: "La importación de la cuenta agotó el tiempo de espera.",
         },

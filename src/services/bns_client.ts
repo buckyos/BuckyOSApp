@@ -3,7 +3,7 @@ import type { BnsIdentityCandidate, OwnerDocument, RegistrationMaterial } from "
 import {
     getOwnerPublicKeyX,
     OWNER_DOCUMENT_MAX_BYTES,
-    validateOwnerDocumentForRegistration,
+    validateOwnerDocument,
 } from "../features/did/ownerDocument";
 import { getServiceEndpoints } from "./endpoints";
 
@@ -30,6 +30,14 @@ export interface ResolvedBnsOwnerDocument {
     document: OwnerDocument;
     rawJson: string;
     version: number | null;
+}
+
+/** The recovery phrase holds BNS names, but the OwnerDocument of none of them can be used. */
+export class BnsIdentityUnusableError extends Error {
+    constructor(readonly rejected: { name: string; reason: string }[]) {
+        super("bns_identity_unusable");
+        this.name = "BnsIdentityUnusableError";
+    }
 }
 
 function timeoutFetcher(timeoutMs: number) {
@@ -129,24 +137,36 @@ export async function findBnsIdentitiesForMaterial(
     return findBnsIdentitiesForMaterialWithClient(client, material);
 }
 
+/**
+ * The identities of a recovery phrase: both its owner key and its EVM address match. Empty when there is
+ * none; throws BnsIdentityUnusableError when there are names but not one with a usable document.
+ */
 export async function findBnsIdentitiesForMaterialWithClient(
     client: BnsReadClient,
     material: RegistrationMaterial
 ): Promise<BnsIdentityCandidate[]> {
     const names = await queryAllNamesByAddressWithClient(client, material.evm_address);
     const candidates: BnsIdentityCandidate[] = [];
+    const rejected: { name: string; reason: string }[] = [];
 
     for (const name of names) {
         try {
             const resolved = await client.resolveDocument(name, "owner");
             const reference = resolved.document_state.document;
-            if (reference.storage_type !== "inline" || reference.inline_document.length === 0) continue;
+            if (reference.storage_type !== "inline" || reference.inline_document.length === 0) {
+                throw new Error("owner_document_not_inline");
+            }
             const decoded = decodeInlineOwnerDocument(reference.inline_document);
             const ownerDocument = decoded.document;
-            if (ownerDocument.name !== name || ownerDocument.id !== `did:bns:${name}`) continue;
+            if (ownerDocument.name !== name || ownerDocument.id !== `did:bns:${name}`) {
+                throw new Error("invalid_owner_document_identity");
+            }
+            // Another owner key: not an identity of this recovery phrase.
             if (getOwnerPublicKeyX(ownerDocument) !== material.owner_public_jwk.x) continue;
-            validateOwnerDocumentForRegistration(ownerDocument, material.evm_address);
-            if (new TextEncoder().encode(decoded.rawJson).byteLength >= OWNER_DOCUMENT_MAX_BYTES) continue;
+            validateOwnerDocument(ownerDocument, material.evm_address);
+            if (new TextEncoder().encode(decoded.rawJson).byteLength >= OWNER_DOCUMENT_MAX_BYTES) {
+                throw new Error("owner_document_too_large");
+            }
             const ownerDocumentJson = decoded.rawJson;
             candidates.push({ name, ownerDocument, ownerDocumentJson });
         } catch (error) {
@@ -158,12 +178,12 @@ export async function findBnsIdentitiesForMaterialWithClient(
             }
             // A malformed or missing owner document invalidates only that BNS
             // candidate. Other names held by the same address must still be checked.
-            console.warn("[BNS] skipped invalid owner document", {
-                name,
-                reason: error instanceof Error ? error.message : String(error),
-            });
+            const reason = error instanceof Error ? error.message : String(error);
+            console.warn("[BNS] skipped invalid owner document", { name, reason });
+            rejected.push({ name, reason });
         }
     }
 
+    if (candidates.length === 0 && rejected.length > 0) throw new BnsIdentityUnusableError(rejected);
     return candidates;
 }
